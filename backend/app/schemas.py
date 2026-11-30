@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 SCENE_IDS = ("classroom", "school_gate")
-SPRITE_IDS = ("xuzhi_normal", "xuzhi_guarded", "xuzhi_smile")
+SPRITE_IDS = ("xuzhi_normal", "xuzhi_guarded", "xuzhi_smile", "xuzhi_sad", "xuzhi_angry")
 EMOTIONS = ("guarded", "normal", "relieved", "happy", "hurt", "sad", "annoyed", "soft")
 ENDING_PHASES = ("none", "eligible", "prepared", "committed")
 PLANNING_STATUS = ("not_required", "scheduled", "skipped", "activated", "none")
@@ -16,6 +16,9 @@ PLANNING_STATUS = ("not_required", "scheduled", "skipped", "activated", "none")
 class Presentation(BaseModel):
     scene_id: str = "classroom"
     sprite_id: str = "xuzhi_guarded"
+    prop_view: str | None = None
+    prop_scene: str | None = None
+    teacher_active: bool = False
     event_title: str | None = None
     event_badge: bool = False
 
@@ -47,6 +50,7 @@ class TurnView(BaseModel):
     progress: int = 0
     budget: int = 12
     near_end: bool = False
+    scene_remaining: int = 10
 
 
 class PublicState(BaseModel):
@@ -55,6 +59,7 @@ class PublicState(BaseModel):
     ending_id: str | None = None
     turn: TurnView = Field(default_factory=TurnView)
     can_advance: bool = True
+    meters: dict[str, int] = Field(default_factory=dict)
     goals: dict[str, str] = Field(default_factory=dict)
 
 
@@ -76,6 +81,7 @@ class Suggestion(BaseModel):
 
 class StartRequest(BaseModel):
     player_name: str | None = Field(default=None, max_length=16)
+    exploration: bool = False
 
 
 class StartResponse(BaseModel):
@@ -91,6 +97,7 @@ class StartResponse(BaseModel):
 
 class InteractRequest(BaseModel):
     text: str = Field(min_length=1, max_length=300)
+    mode: Literal["dialogue", "action", "xuzhi"] = "dialogue"
     request_id: str = Field(min_length=8, max_length=64)
     expected_state_version: int | None = None
 

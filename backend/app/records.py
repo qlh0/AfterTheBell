@@ -20,7 +20,7 @@ from . import config
 from .db import Database
 
 RECORD_VERSION = 1
-ROLE_CN = {"player": "你", "xuzhi": "许栀", "narration": "旁白"}
+ROLE_CN = {"player": "你", "xuzhi": "许栀", "teacher": "老师", "narration": "旁白"}
 
 
 def _parse_time(value: str) -> datetime | None:
@@ -119,9 +119,15 @@ def build_record(
             "resolved": resolved,
             "abandoned": abandoned,
         },
+        **({"npc_initiative": [event for event in events
+                               if event["kind"] == "npc" and event["status"] == "scheduled"]}
+           if state.get("exploration") else {}),
         "llm": stats,
         "transcript": [
-            {"turn": t["turn_index"], "role": t["role"], "text": t["text"]}
+            {"turn": t["turn_index"], "role": t["role"], "text": t["text"],
+             **({"impact": {key: t["meta"].get(key) for key in
+                            ("mode", "affection_before", "affection_after", "reasons", "disclosure")}}
+                if "affection_before" in t["meta"] else {})}
             for t in turns
         ],
     }
@@ -170,6 +176,12 @@ def to_markdown(record: dict[str, Any]) -> str:
             lines.append(f"> {item['text']}")
         else:
             lines.append(f"**{role}**：{item['text']}")
+        impact = item.get("impact")
+        if impact:
+            reasons = "、".join(impact.get("reasons") or []) or "无变化"
+            lines.append(f"  心动值 {impact['affection_before']} → {impact['affection_after']}（{reasons}）")
+            if impact.get("disclosure"):
+                lines.append(f"  信息反馈：`{impact['disclosure']}`")
         lines.append("")
     lines += [
         "---",

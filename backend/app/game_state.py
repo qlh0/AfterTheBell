@@ -40,6 +40,9 @@ FACT_FIELDS = (
     "chenyu_mentioned",
     "chenyu_hint_seen",
     "old_note_seen",
+    "notebook_read",
+    "teacher_consulted",
+    "class_form_read",
     "player_controlling",
     "player_promised",
     "walk_home_done",
@@ -54,8 +57,8 @@ EMOTION_TO_SPRITE = {
     "happy": "xuzhi_smile",
     "soft": "xuzhi_smile",
     "hurt": "xuzhi_guarded",
-    "sad": "xuzhi_guarded",
-    "annoyed": "xuzhi_guarded",
+    "sad": "xuzhi_sad",
+    "annoyed": "xuzhi_angry",
 }
 
 
@@ -84,6 +87,9 @@ def default_state(game_id: str, goals: list[str], budget: int = 12) -> dict[str,
             "chenyu_mentioned": False,
             "chenyu_hint_seen": False,
             "old_note_seen": False,
+            "notebook_read": False,
+            "teacher_consulted": False,
+            "class_form_read": False,
             "player_controlling": False,
             "player_promised": False,
             "walk_home_done": False,
@@ -96,6 +102,8 @@ def default_state(game_id: str, goals: list[str], budget: int = 12) -> dict[str,
             "personal_goal": "apply_for_advanced_science_class",
             "mutual_intent": "unknown",
         },
+        "npc_knowledge": {"xuzhi": {}},
+        "notebook_shared": False,
         "narrative_goals": {gid: "pending" for gid in goals},
         "open_threads": [],
         "active_storylet": None,
@@ -216,7 +224,14 @@ def dump_state(state: dict[str, Any]) -> str:
 
 
 def load_state(raw: str) -> dict[str, Any]:
-    return json.loads(raw)
+    state = json.loads(raw)
+    # Old discoveries alone do not prove that Xuzhi witnessed them.
+    state.setdefault("notebook_shared", "old_note" in state.get("used_storylets", ()))
+    state.setdefault("npc_knowledge", {"xuzhi": {}})
+    if "facts" in state:
+        for key in ("notebook_read", "teacher_consulted", "class_form_read"):
+            state["facts"].setdefault(key, False)
+    return state
 
 
 def validate_state(state: dict[str, Any]) -> None:

@@ -300,6 +300,8 @@ screen navigation():
         if main_menu:
 
             textbutton _("Start") action Start()
+            if persistent.last_atb_game:
+                textbutton "上局回放" action Start("last_atb_timeline")
 
         else:
 

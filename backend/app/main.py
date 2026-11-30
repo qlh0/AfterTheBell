@@ -63,7 +63,7 @@ def create_app(db: Database | None = None) -> FastAPI:
 
     @app.post("/game/start")
     def start_game(body: StartRequest | None = None):
-        return engine.start()
+        return engine.start(exploration=bool(body and body.exploration))
 
     @app.get("/game/{game_id}/state")
     def get_state(game_id: str, include_internal: bool = Query(False, description="仅调试用")):
@@ -74,6 +74,7 @@ def create_app(db: Database | None = None) -> FastAPI:
         return engine.interact(
             game_id=game_id,
             text=body.text,
+            mode=body.mode,
             request_id=body.request_id,
             expected_state_version=body.expected_state_version,
         )
@@ -102,6 +103,10 @@ def create_app(db: Database | None = None) -> FastAPI:
     @app.get("/records")
     def records(limit: int = Query(30, ge=1, le=200)):
         return engine.list_records(limit)
+
+    @app.get("/game/{game_id}/timeline")
+    def timeline(game_id: str, branch_id: str):
+        return engine.timeline(game_id, branch_id)
 
     @app.post("/game/{game_id}/restore/{version}")
     def restore(game_id: str, version: int):

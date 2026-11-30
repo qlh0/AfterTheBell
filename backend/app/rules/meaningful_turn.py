@@ -30,7 +30,7 @@ TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
         "我没有那个意思", "澄清", "解释", "说清楚", "陈屿说", "你以为", "你误会",
     ),
     "class_change": (
-        "分班", "重点班", "理科", "意向表", "那张表", "升学", "下学期", "分科", "名额",
+        "分班", "换班", "重点班", "理科", "意向表", "那张表", "升学", "下学期", "分科", "名额",
         "考", "成绩", "重点",
     ),
     "romance": (
@@ -114,7 +114,7 @@ ACTION_RULES: dict[str, dict[str, Any]] = {
         "allow_question": True,
     },
     "recall_memory": {
-        "keywords": ("记得", "还记得", "以前", "那次", "回忆", "便签", "那时候", "上次"),
+        "keywords": ("记得", "还记得", "以前", "那次", "回忆", "便签", "笔记本", "那时候", "上次"),
         "allow_question": True,
     },
     "discuss_class_future": {

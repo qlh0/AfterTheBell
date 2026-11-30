@@ -30,18 +30,18 @@ OUTCOMES: dict[str, dict[str, dict[str, Any]]] = {
     "old_note": {
         "nostalgia_shared": {
             "rel": {"trust": 2, "affection": 2},
-            "narr": ["她盯着便签上的字看了一会儿，没忍住笑了一下，又很快压回去。"],
-            "mem": ("episode", "旧便签：两人一起想起以前传纸条的日子。", 4, ["old_note", "history"]),
+            "narr": ["她盯着笔记本上的字看了一会儿，没忍住笑了一下，又很快压回去。"],
+            "mem": ("episode", "旧笔记本：两人一起想起以前传纸条的日子。", 4, ["old_note", "history"]),
         },
         "distance_kept": {
             "rel": {"respect_for_autonomy": -1},
-            "narr": ["她把便签收了回去，动作比刚才快。"],
-            "mem": ("episode", "旧便签：玩家当时只顾着催她，气氛变冷了。", 2, ["old_note"]),
+            "narr": ["她把笔记本收了回去，动作比刚才快。"],
+            "mem": ("episode", "旧笔记本：玩家当时只顾着催她，气氛变冷了。", 2, ["old_note"]),
         },
         "topic_avoided": {
             "rel": {"affection": 1},
-            "narr": ["她把便签塞回书里，换了个话题。"],
-            "mem": ("episode", "旧便签：玩家没有接住她递出来的旧事。", 2, ["old_note"]),
+            "narr": ["她把笔记本放回抽屉，换了个话题。"],
+            "mem": ("episode", "旧笔记本：玩家没有接住她递出来的旧事。", 2, ["old_note"]),
         },
     },
     "direct_question": {

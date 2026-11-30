@@ -28,6 +28,8 @@ def finale_eligible(state: dict[str, Any]) -> bool:
         return False
     if state["scene"] != "school_gate":
         return False
+    if state.get("exploration"):
+        return state["scene_steps"] >= 8
     budget = state["budget"]
     p = gs.progress(state)
     if p >= int(budget["soft_end_at"]) or p >= int(budget["hard_end_at"]):
@@ -64,8 +66,8 @@ def _romance_ready(state: dict[str, Any]) -> bool:
         facts["misunderstanding_resolved"]
         and facts["class_change_discussed"]
         and facts["player_expressed_romance"]
-        and rel["trust"] >= 60
-        and rel["respect_for_autonomy"] >= 55
+        and (rel["affection"] >= 72 and not state.get("boundary_unresolved")
+             if state.get("exploration") else rel["trust"] >= 60 and rel["respect_for_autonomy"] >= 55)
     )
 
 
@@ -73,6 +75,14 @@ def decide_mutual_intent(state: dict[str, Any]) -> str:
     """她自己的答复：由规则根据已提交的事实决定，不由模型说了算。"""
     rel = state["relationship"]
     facts = state["facts"]
+    if state.get("exploration"):
+        if state.get("boundary_unresolved") or rel["affection"] < 45:
+            return "declined"
+        if facts.get("player_declined_romance") or facts.get("player_chose_friends"):
+            return "friendship"
+        if _romance_ready(state):
+            return "romance"
+        return "friendship" if facts["misunderstanding_discussed"] else "unknown"
     if facts.get("player_declined_romance") or facts.get("player_chose_friends"):
         if rel["respect_for_autonomy"] < 30 or rel["trust"] < 30:
             return "declined"

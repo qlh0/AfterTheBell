@@ -13,8 +13,10 @@
           {"flag": ["facts.player_expressed_romance", true]},
           {"flag": ["facts.player_declined_romance", false]},
           {"eq": ["npc.mutual_intent", "romance"]},
-          {"gte": ["relationship.trust", 60]},
-          {"gte": ["relationship.respect_for_autonomy", 55]},
+          {"any": [
+            {"all": [{"truthy": "exploration"}, {"gte": ["relationship.affection", 72]}, {"falsy": "boundary_unresolved"}]},
+            {"all": [{"falsy": "exploration"}, {"gte": ["relationship.trust", 60]}, {"gte": ["relationship.respect_for_autonomy", 55]}]}
+          ]},
           {"in": ["narrative_goals.define_relationship", ["done"]]}
         ]
       },
@@ -38,8 +40,10 @@
             {"flag": ["facts.player_declined_romance", false]},
             {"flag": ["facts.player_chose_friends", true]}
           ]},
-          {"gte": ["relationship.trust", 40]},
-          {"gte": ["relationship.respect_for_autonomy", 30]},
+          {"any": [
+            {"all": [{"truthy": "exploration"}, {"gte": ["relationship.affection", 45]}, {"falsy": "boundary_unresolved"}]},
+            {"all": [{"falsy": "exploration"}, {"gte": ["relationship.trust", 40]}, {"gte": ["relationship.respect_for_autonomy", 30]}]}
+          ]},
           {"ne": ["npc.mutual_intent", "declined"]}
         ]
       },

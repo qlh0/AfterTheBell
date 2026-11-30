@@ -3,7 +3,7 @@
   "storylets": [
     {
       "id": "old_note",
-      "title": "旧便签",
+      "title": "旧笔记本",
       "kind": "daily_memory",
       "narrative_goal": "notice_distance",
       "participants": ["player", "xuzhi"],
@@ -17,8 +17,8 @@
           {"flag": ["facts.old_note_seen", false]}
         ]
       },
-      "opening_cue": "她把练习册往回一收，一张折了几道的便签从里面滑出来，落在桌面上。她伸手去按，又停住了。",
-      "narrative_hint": "旧便签唤起两人以前的状态，与现在的距离形成对照。她可以顺势聊，也可以把话挡回去。",
+      "opening_cue": "她拉开抽屉，那本露出一角的旧笔记本滑到了桌面上。她伸手去按，又停住了。",
+      "narrative_hint": "旧笔记本唤起两人以前的状态，与现在的距离形成对照。她可以顺势聊，也可以把话挡回去。",
       "possible_outcomes": ["nostalgia_shared", "distance_kept", "topic_avoided"],
       "once": true,
       "priority": 30,
@@ -85,7 +85,7 @@
           {"eq": ["ending_phase", "none"]},
           {"falsy": ["active_storylet"]},
           {"flag": ["facts.misunderstanding_discussed", true]},
-          {"gte": ["relationship.trust", 38]}
+          {"any": [{"all": [{"truthy": "exploration"}, {"gte": ["relationship.affection", 42]}]}, {"all": [{"falsy": "exploration"}, {"gte": ["relationship.trust", 38]}]}]}
         ]
       },
       "opening_cue": "她停了很久，忽然提起前几天在走廊，你跟陈屿说的那句「高中谈恋爱很麻烦」——她说她当时就站在旁边，全听见了。",
@@ -138,7 +138,7 @@
           {"eq": ["scene", "school_gate"]},
           {"in": ["ending_phase", ["none", "eligible"]]},
           {"falsy": ["active_storylet"]},
-          {"gte": ["relationship.trust", 42]},
+          {"any": [{"all": [{"truthy": "exploration"}, {"all": [{"gte": ["relationship.affection", 60]}, {"falsy": "boundary_unresolved"}]}]}, {"all": [{"falsy": "exploration"}, {"gte": ["relationship.trust", 42]}]}]},
           {"flag": ["facts.walk_home_done", false]}
         ]
       },
@@ -192,7 +192,7 @@
           {"gte": ["meaningful_turns", 3]},
           {"flag": ["facts.player_mentioned_memory", true]},
           {"any": [
-            {"flag": ["facts.old_note_seen", true]},
+            {"any": [{"truthy": "notebook_shared"}, {"all": [{"falsy": "exploration"}, {"flag": ["facts.old_note_seen", true]}]}]},
             {"flag": ["facts.walk_home_done", true]}
           ]}
         ]
@@ -201,9 +201,9 @@
       "exposition": [],
       "variants": [
         {
-          "when": {"flag": ["facts.old_note_seen", true]},
-          "cue": "她伸手把那张旧便签从书里抽出来，摊在桌上：「你还记得这个吧。」",
-          "exposition": ["那张便签是你们以前上课传的，上面还有你那时的字。"]
+          "when": {"any": [{"truthy": "notebook_shared"}, {"all": [{"falsy": "exploration"}, {"flag": ["facts.old_note_seen", true]}]}]},
+          "cue": "她伸手把那本旧笔记本从抽屉里拿出来，摊在桌上：「你还记得这个吧。」",
+          "exposition": ["笔记本里夹着你们以前上课传过的便签，上面还有你那时的字。"]
         },
         {
           "when": {"flag": ["facts.walk_home_done", true]},

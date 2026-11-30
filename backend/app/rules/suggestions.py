@@ -58,7 +58,7 @@ def suggestions(
             ]
         elif sid == "old_note":
             items += [
-                _item("note", "接住旧事", "那张便签你还留着啊。"),
+                _item("note", "接住旧事", "那本笔记本你还留着啊。"),
                 _item("care", "关心她", "你最近是不是遇到什么事了？"),
             ]
         elif sid == "shared_memory":

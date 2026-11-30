@@ -66,6 +66,7 @@ def _activate(state: dict[str, Any], storylet: Storylet, how: str) -> Activation
 
     if storylet.id == "old_note":
         state["facts"]["old_note_seen"] = True
+        state["notebook_shared"] = True
     if storylet.id == "chenyu_hint":
         state["facts"]["chenyu_hint_seen"] = True
     if storylet.kind == "finale":

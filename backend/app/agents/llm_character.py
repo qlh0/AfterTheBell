@@ -19,7 +19,7 @@ from .. import config
 from .. import game_state as gs
 from ..content import Content, load_content
 from ..db import Database
-from ..memory import store as memory_store
+from ..memory import knowledge, store as memory_store
 from ..narrative.storylets import Storylet
 from ..rules.actions import ACTIONS
 from ..rules.meaningful_turn import MODEL_ADDABLE, Analysis
@@ -64,7 +64,7 @@ def _endpoint() -> str:
     return config.LLM_BASE_URL.rstrip("/") + "/chat/completions"
 
 
-def _post(messages: list[dict[str, str]]) -> dict[str, Any]:
+def _post(messages: list[dict[str, str]], *, timeout: float | None = None) -> dict[str, Any]:
     payload = {
         "model": config.LLM_MODEL,
         "messages": messages,
@@ -76,7 +76,7 @@ def _post(messages: list[dict[str, str]]) -> dict[str, Any]:
         "Authorization": "Bearer " + config.LLM_API_KEY,
         "Content-Type": "application/json",
     }
-    with httpx.Client(timeout=config.LLM_TIMEOUT_SECONDS) as client:
+    with httpx.Client(timeout=config.LLM_TIMEOUT_SECONDS if timeout is None else timeout) as client:
         resp = client.post(_endpoint(), headers=headers, json=payload)
         resp.raise_for_status()
         return resp.json()
@@ -125,6 +125,11 @@ def _validate(
     storylet: Storylet | None,
 ) -> AgentReply:
     dialogue = _clean_dialogue(parsed.get("dialogue"))
+    violation = knowledge.check_line(
+        state, analysis.topics, dialogue, hears_explanation="explain_own_words" in analysis.actions,
+    )
+    if violation:
+        raise LLMResponseError("knowledge:" + violation)
 
     emotion = parsed.get("emotion")
     if emotion not in gs.EMOTIONS:
@@ -179,9 +184,10 @@ def llm_reply(
     if db is not None and game_id:
         branch = state.get("branch_id", "main")
         recent = db.recent_turns(game_id, limit=config.LIMITS.history_turns_for_prompt,
-                                 branch_id=branch)
+                                 branch_id=branch, character_id="xuzhi")
         memories = memory_store.recall(db, game_id, analysis.normalized,
-                                       k=config.LIMITS.memories_for_prompt, branch_id=branch)
+                                       k=config.LIMITS.memories_for_prompt, branch_id=branch,
+                                       character_id="xuzhi", topic_tags=analysis.topics)
 
     messages = prompts.build_messages(state, analysis, storylet, content, recent, memories)
 
@@ -192,9 +198,11 @@ def llm_reply(
 
     for attempt in range(1 + max(0, config.LLM_MAX_RETRIES)):
         try:
-            data = _post(messages)
+            data = _post(messages, timeout=min(config.LLM_TIMEOUT_SECONDS, 8.0)) if state.get("exploration") else _post(messages)
         except httpx.TimeoutException:
             last_error = "timeout"
+            if state.get("exploration"):
+                break
             continue
         except httpx.HTTPStatusError as exc:
             last_error = f"http_{exc.response.status_code}"
@@ -226,6 +234,8 @@ def llm_reply(
             reply = _validate(parsed, state, analysis, storylet)
         except LLMResponseError as exc:
             last_error = str(exc)
+            if last_error.startswith("knowledge:"):
+                break
             continue
 
         # 语气兜底：刻薄/赶人的台词先要求重写一次

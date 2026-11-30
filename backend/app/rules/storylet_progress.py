@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..narrative.storylets import Storylet
+from .affection import can_clarify
 from .meaningful_turn import Analysis
 
 # 事件最多允许几次玩家互动后仍未结算 → 放弃
@@ -121,7 +122,7 @@ def update_evidence(
     elif sid == "shared_memory":
         ev["engaged"] = ev.get("engaged") or bool(
             topics & {"romance", "care", "distance"}
-            or any(w in text for w in ("记得", "以前", "那时候", "便签", "上次", "回忆")))
+            or any(w in text for w in ("记得", "以前", "那时候", "便签", "笔记本", "上次", "回忆")))
         ev["different"] = ev.get("different") or any(w in text for w in ("忘了", "不记得", "没印象"))
 
     elif sid == "unfinished_conversation":
@@ -157,7 +158,6 @@ def evaluate(
     ev = state.get("storylet_evidence", {})
     sid = storylet.id
     turns = _turns(state)
-    rel = state["relationship"]
 
     if sid == "old_note":
         if ev.get("cold"):
@@ -192,8 +192,7 @@ def evaluate(
         strong = (
             ev.get("explanation_offered")
             and ev.get("quote_discussed")
-            and rel["trust"] >= 42
-            and rel["respect_for_autonomy"] >= 40
+            and can_clarify(state)
         )
         if strong:
             return Progress("clarified", "玩家说明了原话的含义，且之前的交流建立了足够信任")
@@ -277,7 +276,6 @@ def allowed_outcomes(
     集合为空表示证据不足，必须继续 pending。
     """
     ev = state.get("storylet_evidence", {})
-    rel = state["relationship"]
     turns = _turns(state)
     sid = storylet.id
 
@@ -285,7 +283,7 @@ def allowed_outcomes(
         if ev.get("pressure"):
             return {"worse"}
         if ev.get("explanation_offered") and ev.get("quote_discussed"):
-            if rel["trust"] >= 42 and rel["respect_for_autonomy"] >= 40:
+            if can_clarify(state):
                 # 证据已经足够支撑「澄清」，不允许模型把它降级成「只说开一半」
                 return {"clarified"}
             return {"partially_clarified"}

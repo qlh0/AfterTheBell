@@ -18,13 +18,13 @@ from .agents import character
 from .agents.mock_character import AgentReply
 from .content import Content, load_content
 from .db import Database, new_game_id
-from .memory import store as memory_store
+from .memory import knowledge, store as memory_store
 from .narrative import director_llm, scheduler
 from .rules import actions as action_rules
 from .rules import class_talk
 from .rules import goals as goal_rules
 from .rules import endings as ending_rules
-from .rules import meaningful_turn, storylet_resolution, suggestions as suggestion_rules
+from .rules import affection, meaningful_turn, storylet_resolution, suggestions as suggestion_rules
 from .rules import npc_intents
 from .rules import storylet_progress as progress_rules
 from .rules import threads as thread_rules
@@ -67,22 +67,26 @@ class Engine:
 
     # ---------------- 对外：开始 ----------------
 
-    def start(self) -> dict[str, Any]:
+    def start(self, exploration: bool = False) -> dict[str, Any]:
         game_id = new_game_id()
         state = gs.default_state(game_id, self.content.goal_ids(), self.content.budget())
         thread_rules.sync(state)
         state["npc"]["current_emotion"] = gs.derive_emotion(state)
+        opening = list(OPENING_NARRATION)
+        if exploration:
+            state.update(exploration=True, scene_steps=0)
+            opening[1:] = ["她桌上压着分班意向表，抽屉还露出一本笔记本。老师在走廊收表，有问题可以去找他。"]
         self.db.create_game(state)
         branch = state["branch_id"]
         self.db.add_event(game_id, "game_started", "system", "committed",
                           {"scene": state["scene"]}, 0, branch_id=branch)
-        for line in OPENING_NARRATION:
+        for line in opening:
             self.db.add_turn(game_id, 0, "narration", line, branch_id=branch)
         self.db.add_turn(game_id, 0, "xuzhi", OPENING_LINE, {"opening": True}, branch_id=branch)
         return {
             "game_id": game_id,
             "state_version": state["state_version"],
-            "narration": list(OPENING_NARRATION),
+            "narration": opening,
             "dialogue": OPENING_LINE,
             "emotion": "guarded",
             "presentation": self._presentation(state),
@@ -98,6 +102,7 @@ class Engine:
         text: str,
         request_id: str,
         expected_state_version: int | None = None,
+        mode: str = "dialogue",
     ) -> dict[str, Any]:
         state = self.db.load_state(game_id)
         if state is None:
@@ -110,6 +115,13 @@ class Engine:
             raise EndingCommitted(state.get("ending_id"))
         if expected_state_version is not None and expected_state_version != state["state_version"]:
             raise VersionConflict(state["state_version"], state)
+
+        if state.get("exploration"):
+            if mode == "action":
+                return self._explore(state, text, request_id)
+            if mode == "dialogue" and state.get("teacher_active"):
+                return self._explore(state, text, request_id, teacher_followup=True)
+            state["teacher_active"] = False
 
         base_version = state["state_version"]
         changes: list[dict[str, Any]] = []
@@ -138,9 +150,18 @@ class Engine:
             })
 
         active = self.content.storylets.get(state["active_storylet"])
+        exploration = bool(state.get("exploration"))
+        before = state["relationship"]["affection"]
+        reward, reward_reasons = 0, []
+        disclosure = None
 
         # 2. 解析玩家输入（规则，不依赖模型）
         analysis = meaningful_turn.analyze(text)
+        reports = knowledge.observe_reports(state, text)
+        for key, detail in reports:
+            memories.append({"kind": "belief", "content": detail, "importance": 5,
+                             "source_event_id": key, "source": "player_report",
+                             "tags": ["notebook" if key == "notebook_report" else "class_change"]})
 
         # 3. 角色回复：普通对话只在这里调用一次 Agent
         expected_ending = None
@@ -150,11 +171,29 @@ class Engine:
             state, analysis, active, expected_ending, db=self.db, game_id=game_id
         )
         self._record_llm(game_id, reply, branch_id)
+        if exploration:
+            boundary = affection.crossed_boundary(analysis) or "control_autonomy" in analysis.actions
+            disclosure_score = min(before, 44) if state.get("boundary_unresolved") else before
+            disclosure, authored = affection.disclosure(disclosure_score, analysis, boundary)
+            if authored and (active is None or active.kind != "finale"):
+                reply.dialogue = authored
+                reply.emotion = {"boundary": "annoyed", "guarded": "guarded",
+                                 "class_reason": "normal", "class_worry": "soft"}[disclosure]
+                if disclosure in ("class_reason", "class_worry"):
+                    revealed = state.setdefault("xuzhi_disclosures", {})
+                    revealed["class_reason"] = True
+                    revealed[disclosure] = True
+            else:
+                disclosure = None
+                if reply.source != "llm" and any(key == "notebook_report" for key, _ in reports):
+                    reply.dialogue = "你说你看过了？那是我自己的本子。你先告诉我，你看到哪儿了？"
+                    reply.emotion = "guarded"
         if getattr(reply, "beat", None):
             narration.append(reply.beat)
 
         # 3.5 分班只讲一次：事件外问到、她也说清了计划，也算「谈过分班」
-        class_changes = class_talk.commit(state, analysis, reply.dialogue)
+        class_changes = (class_talk.commit(state, analysis, reply.dialogue)
+                         if not exploration or disclosure in ("class_reason", "class_worry") else [])
         if class_changes:
             changes.extend(class_changes)
             events.append({
@@ -173,12 +212,24 @@ class Engine:
         notes.extend(action_notes)
         if reply.notes:
             notes.extend(reply.notes)
+        if exploration:
+            reward, reward_reasons = affection.score_dialogue(state, analysis, boundary)
+            action_changes = [change for change in action_changes if change["path"] != "relationship.affection"]
+            state["relationship"]["affection"] = affection.limit_turn(before, reward)
         changes.extend(action_changes)
 
         # 4.5 她的主动意图：只排期、不结算；上下文不成立就忽略
-        npc_event = self._maybe_npc_initiative(state, reply)
+        preferred_intent = None
+        if (exploration and before >= 75 and state["scene"] == "school_gate"
+                and state["facts"].get("class_change_discussed") and "class_change" in analysis.topics
+                and not state.get("boundary_unresolved")):
+            preferred_intent = "invite_walk_home"
+        npc_event = self._maybe_npc_initiative(state, reply, preferred_intent)
         if npc_event is not None:
             events.append(npc_event)
+            if preferred_intent and npc_event["status"] == "scheduled":
+                reply.dialogue += "分班以后，你还愿意等我一起走吗？"
+                disclosure = "invites_future_walk"
 
         # 5. 事件推进：证据足够才结算；否则等待 / 超时放弃（绝不默认成功）
         ending_block: dict[str, Any] | None = None
@@ -190,7 +241,7 @@ class Engine:
 
             if active.kind == "finale":
                 ev = progress_rules.evaluate(state, active, analysis)
-                if ev.outcome and active.id not in resolved_set:
+                if ev.outcome and active.id not in resolved_set and (not state.get("exploration") or state["scene_steps"] >= 9):
                     resolution = ending_rules.resolve(state, self.content)
                     changes.extend(resolution.changes)
                     ending_block = ending_rules.ending_block(state, self.content)
@@ -227,6 +278,14 @@ class Engine:
                     chosen = reply.storylet_outcome if reply.storylet_outcome in allowed else ev.outcome
                     resolution = storylet_resolution.resolve(state, active, analysis, chosen)
                     if resolution is not None:
+                        if exploration:
+                            state["relationship"]["affection"] = affection.limit_turn(before, reward, resolution.outcome)
+                            resolution.changes = [change for change in resolution.changes
+                                                  if change["path"] != "relationship.affection"]
+                            if resolution.outcome in affection.EVENT_BONUSES:
+                                reward_reasons.append(affection.EVENT_BONUSES[resolution.outcome][1])
+                            if resolution.outcome in affection.EVENT_PENALTIES:
+                                reward_reasons.append("这次对话谈僵了")
                         changes.extend(resolution.changes)
                         narration.extend(resolution.narration)
                         scheduler.clear_active(state)
@@ -251,6 +310,8 @@ class Engine:
                                 "content": content,
                                 "importance": importance,
                                 "tags": tags,
+                                "source_event_id": resolved_id,
+                                "source": "observed_event",
                             })
                 else:
                     abandon, why = progress_rules.should_abandon(state, active)
@@ -280,7 +341,11 @@ class Engine:
 
         # 7. 场景推进：放学了就该走，避免玩家永远困在教室
         moved = False
-        if state["scene"] == "classroom" and (
+        if state.get("exploration"):
+            moved = self._exploration_step(state, narration, events)
+            if moved and active and state["active_storylet"] and state["scene"] not in active.allowed_scenes:
+                scheduler.clear_active(state)
+        elif state["scene"] == "classroom" and (
             "leave" in analysis.topics or gs.progress(state) >= 5
         ):
             state["scene"] = "school_gate"
@@ -297,7 +362,7 @@ class Engine:
 
         # 8. 目标与结局资格
         changes.extend(goal_rules.record_goal_progress(state, self.content))
-        if ending_rules.maybe_make_eligible(state):
+        if not state.get("exploration") and ending_rules.maybe_make_eligible(state):
             changes.append({
                 "path": "ending_phase",
                 "before": "none",
@@ -346,9 +411,10 @@ class Engine:
             if not config.STORYLETS_ENABLED
             else int(state["budget"]["hard_end_at"])
         )
-        if state["ending_phase"] != "committed" and (
+        exploration_done = state.get("exploration") and state["scene"] == "school_gate" and state["scene_steps"] >= 10
+        if state["ending_phase"] != "committed" and (exploration_done or not state.get("exploration") and (
             gs.progress(state) >= force_at or state["turn_index"] >= force_at
-        ):
+        )):
             resolution = ending_rules.resolve(state, self.content)
             changes.extend(resolution.changes)
             ending_block = ending_rules.ending_block(state, self.content)
@@ -368,6 +434,16 @@ class Engine:
         if state["relationship"]["respect_for_autonomy"] < 35 or state["ending_phase"] == "committed":
             emotion = gs.derive_emotion(state)
         state["npc"]["current_emotion"] = emotion
+        if state.get("exploration"):
+            state["sprite_override"] = director_llm.select_sprite(state["scene"], emotion, reply.dialogue)
+            after = state["relationship"]["affection"]
+            state["last_step"] = {"mode": "dialogue", "text": text, "previous_version": base_version,
+                                  "affection_before": before, "affection_after": after,
+                                  "reasons": reward_reasons, "disclosure": disclosure}
+            if after != before:
+                changes.append({"path": "relationship.affection", "before": before,
+                                "after": after, "reason": "、".join(reward_reasons)})
+            state["prop_view"] = None
         state["state_version"] = base_version + 1
         current_active = self.content.storylets.get(state["active_storylet"])
 
@@ -384,11 +460,13 @@ class Engine:
             notes=notes,
         )
 
-        if not self.db.save_state_cas(state, base_version, request_id, "interact", response):
+        def write_context(conn):
+            self._persist_turn_logs(game_id, state, text, reply, analysis, narration, events,
+                                    memories, branch_id, connection=conn)
+
+        if not self.db.save_state_cas(state, base_version, request_id, "interact", response, write_context):
             latest = self.db.load_state(game_id) or state
             raise VersionConflict(latest.get("state_version", -1), latest)
-
-        self._persist_turn_logs(game_id, state, text, reply, analysis, narration, events, memories, branch_id)
 
         # 结局提交后保存一份对局记录（失败不影响对局；/record 可按需重建）
         if ending_block is not None and state["ending_phase"] == "committed":
@@ -397,6 +475,190 @@ class Engine:
             except Exception:
                 pass
         return response
+
+    def _exploration_step(self, state, narration, events, leave=False):
+        state["scene_steps"] += 1
+        if state["scene"] == "classroom" and (leave or state["scene_steps"] >= 10):
+            state["scene"] = "school_gate"
+            state["scene_steps"] = 0
+            narration.append("你们收好东西，一前一后下了楼。校门口的路灯刚亮。")
+            events.append({"event_id": "scene_transition", "kind": "scene", "status": "committed",
+                           "payload": {"to": "school_gate"}})
+            return True
+        if leave:
+            state["scene_steps"] = 10
+        return False
+
+    def _explore(self, state, text, request_id, teacher_followup=False):
+        if teacher_followup:
+            plan = {"action": "talk_to_teacher"}
+        elif text == "离开当前场景":
+            plan = {"action": "leave_scene"}
+        else:
+            plan = director_llm.plan_action(state["scene"], text, talking_to_teacher=state.get("teacher_active", False))
+        action = plan.get("action")
+        classroom = state["scene"] == "classroom"
+        narration = []
+        events = []
+        state["prop_view"] = None
+        state["teacher_active"] = False
+        teacher_dialogue = ""
+        facts = state["facts"]
+        score = state["relationship"]["affection"]
+        reward_reasons = []
+        event_id = None
+        if action in ("discover_notebook", "read_notebook") and classroom:
+            facts["old_note_seen"] = True
+            event_id = "notebook"
+            if action == "read_notebook":
+                facts["notebook_read"] = facts["player_knows_class_change"] = True
+                state["prop_view"] = "prop_notebook"
+                narration.append("「我想试试理科重点班，那里的课程正是我想学的。可是换班以后，他还会等我一起放学吗？」")
+            else:
+                narration.append("许栀的抽屉半开着，一本笔记本露出一角。你可以翻看它。")
+        elif action == "read_class_form" and classroom:
+            event_id = "class_form"
+            facts["class_form_read"] = facts["player_knows_class_change"] = True
+            state["prop_view"] = "prop_class_form"
+            narration.append("分班意向表｜姓名：许栀｜意向：申请理科重点班｜状态：意向登记，尚未确认。")
+        elif action == "talk_to_teacher":
+            state["prop_view"] = "teacher_gojo"
+            state["teacher_active"] = True
+            if not facts.get("teacher_consulted"):
+                event_id = "teacher"
+            facts["teacher_consulted"] = facts["player_knows_class_change"] = True
+            if teacher_followup:
+                recent = self.db.recent_turns(state["game_id"], limit=6, branch_id=state["branch_id"],
+                                              character_id="teacher")
+                teacher_memories = memory_store.recall(
+                    self.db, state["game_id"], text, k=3, branch_id=state["branch_id"], character_id="teacher"
+                )
+                teacher_dialogue = director_llm.teacher_reply(
+                    text, [("老师：" if turn["role"] == "teacher" else "学生：") + turn["text"][:180]
+                           for turn in recent],
+                    profile=self.content.characters["teacher"],
+                    memories=[item["content"][:180] for item in teacher_memories],
+                )
+            else:
+                teacher_dialogue = director_llm.TEACHER_OPENING
+        elif action == "give_space":
+            event_id = "give_space"
+            narration.append("你退开一点，给许栀让出位置。她放松了些，自己把书包整理好。")
+            rewards = state.setdefault("affection_rewards", [])
+            if "give_space" not in rewards:
+                rewards.append("give_space")
+                state["relationship"]["affection"] = affection.limit_turn(score, 4)
+                reward_reasons.append("主动给她留出空间")
+        elif action == "leave_scene":
+            narration.append("你收好东西，准备离开。")
+        elif not classroom and action in ("read_notebook", "read_class_form", "discover_notebook"):
+            narration.append("你已经到了校门口，桌子和抽屉都留在教室里。")
+        text_from_director = plan.get("narration")
+        if isinstance(text_from_director, str) and text_from_director.strip() and (
+            action == "other"
+        ):
+            narration.insert(0, text_from_director.strip()[:240])
+        if not narration and not teacher_dialogue:
+            narration.append("你观察了一会儿，没有新的发现。")
+        if event_id:
+            events.append({"event_id": event_id, "kind": "exploration", "status": "resolved",
+                           "payload": {"action": action}})
+
+        base_version = state["state_version"]
+        action_scene = state["scene"]
+        state["last_step"] = {"mode": "teacher" if teacher_followup else "action", "text": text, "previous_version": base_version,
+                              "affection_before": score, "affection_after": state["relationship"]["affection"],
+                              "reasons": reward_reasons, "disclosure": action if state["prop_view"] else None}
+        state["turn_index"] += 1
+        moved = self._exploration_step(state, narration, events, leave=action == "leave_scene")
+        if moved or state["scene_steps"] >= 10:
+            state["teacher_active"] = False
+        goal_rules.record_goal_progress(state, self.content)
+        thread_rules.sync(state)
+        ending = None
+        if state["scene"] == "school_gate" and state["scene_steps"] >= 10:
+            ending_rules.resolve(state, self.content)
+            ending = ending_rules.ending_block(state, self.content)
+        else:
+            if moved and state["active_storylet"]:
+                active = self.content.storylets.get(state["active_storylet"])
+                if active is not None and state["scene"] not in active.allowed_scenes:
+                    scheduler.clear_active(state)
+            scheduler.plan_next(
+                state, self.content.storylets, "advance" if moved else "turn",
+                chooser=lambda st, el: director_llm.choose(st, el, self.content, self.db, state["game_id"], why="action"),
+            )
+        state["state_version"] += 1
+        presentation = self._presentation(state)
+        if state["prop_view"]:
+            presentation["prop_scene"] = action_scene
+            state["prop_scene"] = action_scene
+        response = {
+            "game_id": state["game_id"], "request_id": request_id,
+            "state_version": state["state_version"], "speaker": "teacher" if teacher_dialogue else "narrator",
+            "dialogue": teacher_dialogue,
+            "narration": narration, "presentation": presentation,
+            "state": self._public_state(state), "turn": self._turn_view(state),
+            "can_advance": ending is None, "ending": ending,
+            "suggestions": suggestion_rules.suggestions(state, self.content.storylets.get(state["active_storylet"])),
+        }
+        game_id = state["game_id"]
+        branch = state["branch_id"]
+        version = state["state_version"]
+        index = state["turn_index"]
+
+        def write_context(conn):
+            self.db.add_turn(game_id, index, "player", text, state["last_step"], branch_id=branch,
+                             state_version=version, connection=conn)
+            for line in narration:
+                self.db.add_turn(game_id, index, "narration", line, branch_id=branch,
+                                 state_version=version, connection=conn)
+            if teacher_dialogue:
+                self.db.add_turn(game_id, index, "teacher", teacher_dialogue, branch_id=branch,
+                                 state_version=version, connection=conn)
+            for event in events:
+                self.db.add_event(game_id, event["event_id"], event["kind"], event["status"],
+                                  event["payload"], version, branch_id=branch, connection=conn)
+            if teacher_followup and any(word in text for word in ("成绩", "学习", "作业", "考试", "复习", "分班", "换班")):
+                memory_store.remember(self.db, game_id, "conversation", f"学生向我问过：{text[:120]}",
+                                      importance=4, turn_index=index, source_event_id=f"teacher_turn:{version}",
+                                      tags=["learning", "class_change"], branch_id=branch, character_id="teacher",
+                                      source="direct_dialogue", state_version=version, connection=conn)
+            if action == "give_space" and reward_reasons:
+                memory_store.remember(self.db, game_id, "impression", "玩家主动退开，给我留了整理书包的空间。",
+                                      importance=4, turn_index=index, source_event_id=f"action:{version}",
+                                      tags=["respect", "care"], branch_id=branch, character_id="xuzhi",
+                                      source="observed_action", state_version=version, emotion="relieved", connection=conn)
+
+        if not self.db.save_state_cas(state, base_version, request_id, "interact", response, write_context):
+            latest = self.db.load_state(game_id) or state
+            raise VersionConflict(latest["state_version"], latest)
+        if ending:
+            try:
+                records.save(self.db, state, self.content, ending)
+            except (OSError, ValueError):
+                pass
+        return response
+
+    def timeline(self, game_id, branch_id):
+        with self.db.read() as conn:
+            row = conn.execute(
+                "SELECT MAX(version) FROM state_snapshots WHERE game_id=? AND branch_id=?", (game_id, branch_id)
+            ).fetchone()
+        version = row[0]
+        if version is None:
+            raise GameNotFound(game_id)
+        steps = []
+        while version is not None:
+            state = self.db.load_snapshot(game_id, version)
+            if not state:
+                break
+            step = state.get("last_step")
+            steps.append({"version": version, "index": state["turn_index"],
+                          "scene": state["scene"], "remaining": self._turn_view(state)["scene_remaining"],
+                          **({"mode": step["mode"], "text": step["text"]} if step else {})})
+            version = step.get("previous_version") if step else None
+        return {"steps": list(reversed(steps))}
 
     # ---------------- 对外：推进/离场 ----------------
 
@@ -420,6 +682,9 @@ class Engine:
             raise VersionConflict(state["state_version"], state)
 
         base_version = state["state_version"]
+        if state.get("exploration"):
+            return self._explore(state, "离开当前场景", request_id)
+
         narration: list[str] = []
         changes: list[dict[str, Any]] = []
         events: list[dict[str, Any]] = []
@@ -495,15 +760,17 @@ class Engine:
         response["presentation"]["event_title"] = active.title if active else None
         response["presentation"]["event_badge"] = active is not None
 
-        if not self.db.save_state_cas(state, base_version, request_id, "advance", response):
+        def write_context(conn):
+            self.db.add_turn(game_id, state["turn_index"], "narration",
+                             "\n".join(narration) or "（你们站了一会儿。）", branch_id=branch_id,
+                             state_version=state["state_version"], connection=conn)
+            for ev in events:
+                self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
+                                  state["state_version"], branch_id=branch_id, connection=conn)
+
+        if not self.db.save_state_cas(state, base_version, request_id, "advance", response, write_context):
             latest = self.db.load_state(game_id) or state
             raise VersionConflict(latest.get("state_version", -1), latest)
-
-        self.db.add_turn(game_id, state["turn_index"], "narration",
-                         "\n".join(narration) or "（你们站了一会儿。）", branch_id=branch_id)
-        for ev in events:
-            self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
-                              state["state_version"], branch_id=branch_id)
         return response
 
     # ---------------- 对外：读取 ----------------
@@ -585,6 +852,30 @@ class Engine:
         snapshot["branch_id"] = new_branch
         snapshot["state_version"] = base_version + 1
         # 旧时间线的进行中/已排期事件与导演计划一律不带入新分支
+        if not snapshot.get("exploration"):
+            self._reset_legacy_events(snapshot)
+        def write_context(conn):
+            self.db.copy_branch_context(
+                game_id, from_branch=from_branch, to_branch=new_branch,
+                max_turn_index=int(snapshot.get("turn_index", 0)), max_state_version=version, connection=conn,
+            )
+            self.db.add_event(game_id, "restore", "system", "committed",
+                              {"restored_version": version, "from_branch": from_branch},
+                              snapshot["state_version"], branch_id=new_branch, connection=conn)
+
+        if not self.db.save_state_cas(snapshot, base_version, write_context=write_context):
+            latest = self.db.load_state(game_id) or snapshot
+            raise VersionConflict(latest.get("state_version", -1), latest)
+        return {"restored_from": version, "state_version": snapshot["state_version"],
+                "branch_id": new_branch, "state": self._public_state(snapshot),
+                "presentation": self._presentation(snapshot),
+                "history": self.db.all_turns(game_id, new_branch),
+                "suggestions": suggestion_rules.suggestions(snapshot, self.content.storylets.get(snapshot["active_storylet"])),
+                "emotion": snapshot["npc"]["current_emotion"],
+                "ending": ending_rules.ending_block(snapshot, self.content) if snapshot["ending_id"] else None}
+
+    @staticmethod
+    def _reset_legacy_events(snapshot):
         snapshot["active_storylet"] = None
         snapshot["storylet_stage"] = "none"
         snapshot["storylet_evidence"] = {}
@@ -594,28 +885,11 @@ class Engine:
         snapshot["scheduled_at_version"] = None
         snapshot["last_plan_turn"] = -1
 
-        if not self.db.save_state_cas(snapshot, base_version):
-            latest = self.db.load_state(game_id) or snapshot
-            raise VersionConflict(latest.get("state_version", -1), latest)
-        # 把读档点之前的上下文复制进新分支（未来不复制）
-        self.db.copy_branch_context(
-            game_id,
-            from_branch=from_branch,
-            to_branch=new_branch,
-            max_turn_index=int(snapshot.get("turn_index", 0)),
-            max_state_version=version,
-        )
-        self.db.add_event(game_id, "restore", "system", "committed",
-                          {"restored_version": version, "from_branch": current.get("branch_id", "main")},
-                          snapshot["state_version"], branch_id=new_branch)
-        return {"restored_from": version, "state_version": snapshot["state_version"],
-                "branch_id": new_branch, "state": self._public_state(snapshot)}
-
     # ---------------- 内部 ----------------
 
-    def _maybe_npc_initiative(self, state: dict[str, Any], reply: AgentReply) -> dict[str, Any] | None:
+    def _maybe_npc_initiative(self, state: dict[str, Any], reply: AgentReply, preferred_intent: str | None = None) -> dict[str, Any] | None:
         """把她的主动意图变成「排期」，不直接提交任何事实。"""
-        intent = getattr(reply, "npc_intent", None)
+        intent = preferred_intent or getattr(reply, "npc_intent", None)
         if not intent or not config.STORYLETS_ENABLED:
             return None
         if state["active_storylet"] or state["scheduled_storylet"]:
@@ -683,6 +957,7 @@ class Engine:
             "progress": gs.progress(state),
             "budget": int(state["budget"]["max_meaningful_turns"]),
             "near_end": gs.near_end(state),
+            "scene_remaining": max(0, 10 - state.get("scene_steps", 0)),
         }
 
     def _public_state(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -694,13 +969,18 @@ class Engine:
             "turn": self._turn_view(state),
             "can_advance": state["ending_phase"] != "committed",
             "goals": {},
+            "meters": {"affection": state["relationship"]["affection"]}
+            if state.get("exploration") else {},
         }
 
     def _presentation(self, state: dict[str, Any]) -> dict[str, Any]:
         emotion = state["npc"]["current_emotion"]
         return {
             "scene_id": state["scene"],
-            "sprite_id": gs.sprite_for(emotion),
+            "sprite_id": state.get("sprite_override") or gs.sprite_for(emotion),
+            "prop_view": state.get("prop_view"),
+            "prop_scene": state.get("prop_scene"),
+            "teacher_active": state.get("teacher_active", False),
             "event_title": None,
             "event_badge": False,
         }
@@ -732,7 +1012,7 @@ class Engine:
             "narration": narration,
             "presentation": presentation,
             # 只下发玩家可感知的变化：内部数值与事实名不进玩家可见层
-            "committed_changes": self._public_changes(changes),
+            "committed_changes": self._public_changes(changes, show_affection=bool(state.get("exploration"))),
             "active_event_id": state["active_storylet"],
             "can_advance": state["ending_phase"] != "committed",
             "planning_status": planning_status,
@@ -757,8 +1037,10 @@ class Engine:
         }
 
     @staticmethod
-    def _public_changes(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _public_changes(changes: list[dict[str, Any]], show_affection: bool = False) -> list[dict[str, Any]]:
         allowed = {"scene", "ending_phase"}
+        if show_affection:
+            allowed.add("relationship.affection")
         return [c for c in changes if c.get("path") in allowed]
 
     @staticmethod
@@ -794,29 +1076,36 @@ class Engine:
         events: list[dict[str, Any]],
         memories: list[dict[str, Any]],
         branch_id: str = "main",
+        *, connection=None,
     ) -> None:
         idx = state["turn_index"]
+        version = state["state_version"]
         self.db.add_turn(game_id, idx, "player", text, {
             "topics": sorted(analysis.topics),
             "meaningful": analysis.is_meaningful,
             "reason": analysis.meaningful_reason,
-        }, branch_id=branch_id)
+            **(state["last_step"] if state.get("exploration") else {}),
+        }, branch_id=branch_id, state_version=version, connection=connection)
         for line in narration:
-            self.db.add_turn(game_id, idx, "narration", line, branch_id=branch_id)
+            self.db.add_turn(game_id, idx, "narration", line, branch_id=branch_id, state_version=version, connection=connection)
         self.db.add_turn(game_id, idx, "xuzhi", reply.dialogue, {
             "source": reply.source,
             "emotion": state["npc"]["current_emotion"],
-        }, branch_id=branch_id)
+        }, branch_id=branch_id, state_version=version, connection=connection)
 
         for ev in events:
             self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
-                              state["state_version"], branch_id=branch_id)
+                              version, branch_id=branch_id, connection=connection)
 
-        if analysis.is_meaningful:
+        important = set(analysis.actions) & {
+            "promise", "explain_own_words", "express_romance", "control_autonomy", "support_autonomy", "apology",
+        }
+        if important:
             memories.append({
                 "kind": "episode",
-                "content": f"玩家说「{analysis.normalized[:40]}」，她回应「{reply.dialogue[:40]}」",
-                "importance": 2,
+                "content": f"我听到玩家说：{analysis.normalized[:120]}（这是对方的表达）",
+                "importance": 5,
+                "source": "direct_dialogue",
                 "tags": sorted(analysis.topics),
             })
         for mem in memories:
@@ -824,7 +1113,9 @@ class Engine:
                 self.db, game_id, mem["kind"], mem["content"],
                 importance=int(mem.get("importance", 3)),
                 turn_index=idx,
-                source_event_id=mem.get("source_event_id"),
+                source_event_id=mem.get("source_event_id") or f"turn:{version}",
                 tags=list(mem.get("tags") or []),
                 branch_id=branch_id,
+                character_id="xuzhi", source=mem.get("source", "observed_event"),
+                emotion=state["npc"]["current_emotion"], state_version=version, connection=connection,
             )

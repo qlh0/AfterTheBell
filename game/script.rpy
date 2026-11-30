@@ -10,6 +10,11 @@ image bg school_gate = "images/bg_school_gate.png"
 image xuzhi normal = "images/xuzhi_normal.png"
 image xuzhi guarded = "images/xuzhi_guarded.png"
 image xuzhi smile = "images/xuzhi_smile.png"
+image xuzhi sad = "images/xuzhi_sad.png"
+image xuzhi angry = "images/xuzhi_angry.png"
+image teacher gojo = "images/teacher_gojo.png"
+image bg prop_notebook = "images/prop_notebook.png"
+image bg prop_class_form = "images/prop_class_form.png"
 
 transform sprite_pos:
     xalign 0.5
@@ -30,6 +35,19 @@ default current_narration = []
 default current_dialogue = ""
 default panel_mode = "dialogue"
 default input_text = ""
+default action_text = ""
+default action_focus = False
+default prop_view = None
+default teacher_active = False
+default current_speaker = "xuzhi"
+default prop_scene = None
+default branch_id = "main"
+default relationship = {}
+default relationship_delta = {}
+default scene_remaining = 10
+default current_emotion = "guarded"
+default persistent.last_atb_game = None
+default pending_ending = None
 default suggestions = []
 default used_suggestions = []
 default log_expanded = False
@@ -68,6 +86,16 @@ label selfcheck:
         $ selfcheck_shot_name = "chat_dialogue"
         $ _res = renpy.call_screen("chat_ui")
         $ atb_selfcheck_note("screen_ok res=%r" % (_res,))
+        $ _err = atb_send("找老师问问许栀的分班", "action")
+        $ atb_selfcheck_note("teacher_err=%r prop=%s remaining=%d" % (_err, prop_view, scene_remaining))
+        $ atb_render_scene(transition=False)
+        $ selfcheck_shot_name = "teacher_classroom"
+        $ _teacher_check = renpy.call_screen("chat_ui")
+        $ _err = atb_send("翻开笔记本", "action")
+        $ atb_selfcheck_note("notebook_err=%r prop=%s remaining=%d" % (_err, prop_view, scene_remaining))
+        $ atb_render_scene(transition=False)
+        $ selfcheck_shot_name = "notebook"
+        $ _notebook_check = renpy.call_screen("chat_ui")
         $ _err = atb_advance()
         $ atb_selfcheck_note("advance_err=%r scene=%s sprite=%s" % (_err, scene_id, sprite_id))
     $ atb_selfcheck_note("chat_log=%d suggestions=%d" % (len(chat_log), len(suggestions)))
@@ -95,6 +123,8 @@ label start:
     $ quick_menu = False
     $ chat_log = []
     $ input_text = ""
+    $ action_text = ""
+    $ action_focus = False
     $ suggestions = []
     $ log_expanded = False
     $ ending_data = None
@@ -125,6 +155,10 @@ label boot_backend:
 
 label chat_loop:
     $ atb_render_scene()
+    if pending_ending is not None and panel_mode != "narration" and current_speaker != "teacher":
+        $ ending_data = pending_ending
+        $ pending_ending = None
+        jump ending_scene
     $ _res = renpy.call_screen("chat_ui")
 
     if _res is None:
@@ -136,11 +170,28 @@ label chat_loop:
             return
         jump chat_loop
 
-    if _res[0] == "advance":
+    if _res[0] == "leave_teacher":
+        $ teacher_active = False
+        $ prop_view = None
+        $ current_speaker = "xuzhi"
+        $ current_dialogue = ""
+        jump chat_loop
+
+    if _res[0] == "view_done":
+        $ panel_mode = "dialogue"
+        $ prop_view = None
+        jump chat_loop
+
+    if _res[0] == "action":
+        $ _err = atb_send(_res[1], "action")
+        if _err is None:
+            $ action_text = ""
+    elif _res[0] == "advance":
         $ _err = atb_advance()
     else:
-        $ input_text = ""
         $ _err = atb_send(_res[1])
+        if _err is None:
+            $ input_text = ""
 
     if _err is not None:
         $ atb_log_error(_err)
@@ -151,12 +202,38 @@ label chat_loop:
     jump chat_loop
 
 
+label last_atb_timeline:
+    $ _last = persistent.last_atb_game
+    if not _last:
+        $ renpy.notify("还没有可回放的对局。")
+        return
+    call boot_backend
+    $ _timeline, _err = atb_http("/game/%s/timeline?branch_id=%s" % (_last[0], _last[1]), timeout=15)
+    if _err:
+        $ renpy.notify(_err)
+        return
+    call screen atb_timeline(_timeline["steps"])
+    if _return is None:
+        return
+    $ game_id = _last[0]
+    $ _err = atb_restore_version(_return)
+    if _err:
+        $ renpy.notify(_err)
+        return
+    jump chat_loop
+
+
 label ending_scene:
     $ renpy.hide_screen("chat_ui")
     $ _ending = ending_data
 
     scene bg school_gate with fade
-    show xuzhi smile at sprite_pos with dissolve
+    if _ending["id"] == "romance":
+        show xuzhi smile at sprite_pos with dissolve
+    elif _ending["id"] == "friends":
+        show xuzhi normal at sprite_pos with dissolve
+    else:
+        show xuzhi sad at sprite_pos with dissolve
 
     call screen ending_view(_ending)
 

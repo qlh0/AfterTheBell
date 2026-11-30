@@ -53,6 +53,11 @@ def validate(state: dict[str, Any], intent: str) -> tuple[bool, str]:
     facts = state["facts"]
     rel = state["relationship"]
 
+    if state.get("exploration") and intent in ("ask_about_distance", "bring_up_class_change",
+                                               "invite_walk_home", "share_memory"):
+        if rel["affection"] < 75 or state.get("boundary_unresolved"):
+            return False, "not_ready_to_initiate"
+
     if intent == "ask_about_distance":
         if facts.get("player_asked_distance") or facts.get("distance_noticed"):
             return False, "distance_already_discussed"
@@ -70,12 +75,13 @@ def validate(state: dict[str, Any], intent: str) -> tuple[bool, str]:
             return False, "not_at_gate"
         if facts.get("walk_home_done"):
             return False, "already_walked"
-        if rel["trust"] < 40:
+        if not state.get("exploration") and rel["trust"] < 40:
             return False, "trust_too_low"
         return True, ""
 
     if intent == "share_memory":
-        if not (facts.get("old_note_seen") or facts.get("walk_home_done")):
+        notebook_shared = state.get("notebook_shared") if state.get("exploration") else facts.get("old_note_seen")
+        if not (notebook_shared or facts.get("walk_home_done")):
             return False, "no_shared_memory_yet"
         return True, ""
 
