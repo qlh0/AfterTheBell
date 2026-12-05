@@ -60,6 +60,7 @@ init -10 python:
         store.sprite_id = sprite if atb_image_valid(sprite, ATB_SPRITES) else "xuzhi_guarded"
         store.current_event_title = presentation.get("event_title")
         store.teacher_active = bool(presentation.get("teacher_active"))
+        store.action_suggestions = presentation.get("action_suggestions", [])
         prop = presentation.get("prop_view")
         prop_scene = presentation.get("prop_scene")
         if atb_image_valid(prop, ATB_PROPS) and prop_scene in ATB_SCENES:
@@ -128,10 +129,14 @@ init -10 python:
             if len(store.used_suggestions) > 100:
                 store.used_suggestions = store.used_suggestions[-100:]
 
-    def atb_fill_suggestion(text):
-        """填入建议后，下一帧把光标移到末尾；直接 SetVariable 会保留旧光标位置。"""
-        store.input_text = text or ""
-        store.input_focus = "dialogue"
+    def atb_fill_suggestion(text, kind="dialogue"):
+        """填入对应的草稿，并在下一帧把光标移到末尾。"""
+        if kind == "action":
+            store.action_text = text
+        else:
+            store.input_text = text
+            atb_mark_suggestion_used(text)
+        store.input_focus = kind
         store.input_caret_end = True
         renpy.restart_interaction()
 
@@ -140,7 +145,8 @@ init -10 python:
             return
         store.input_caret_end = False
         screen = renpy.get_screen("chat_ui")
-        widget = screen.widgets.get("chat_input") if screen is not None else None
+        widget_id = "action_input" if store.input_focus == "action" else "chat_input"
+        widget = screen.widgets.get(widget_id) if screen is not None else None
         if widget is None or not hasattr(widget, "caret_pos"):
             return
         widget.caret_pos = len(widget.content)
@@ -236,12 +242,11 @@ init -10 python:
         text = payload.get("text")
         if text:
             mode = payload["mode"]
-            if mode == "xuzhi":
-                atb_mark_suggestion_used(text)
             if mode == "action":
                 store.action_text = ""
                 atb_append("action", text)
             else:
+                atb_mark_suggestion_used(text)
                 store.input_text = ""
                 atb_append("player", text)
         atb_consume(data)
@@ -369,6 +374,25 @@ init -10 python:
                 return "no_game" if err.startswith("404:") else "offline"
         atb_apply_authority(data)
         return None
+
+    def atb_selfcheck_layout(case):
+        widgets = renpy.get_screen("chat_ui").widgets
+        body_height = widgets["chat_body"].height
+        atb_screenshot("chat_layout_" + case)
+        if case == "short":
+            assert 0 < body_height < 45, body_height
+            atb_store_draft = store.input_text
+            turn = store.turn_index
+            renpy.run(widgets["action_input_hint_visit_library"].action)
+            assert store.input_focus == "action" and store.action_text == "去图书馆"
+            assert store.input_text == atb_store_draft and store.turn_index == turn
+        else:
+            assert 80 <= body_height <= 116, body_height
+            atb_action_draft = store.action_text
+            renpy.run(widgets["chat_input_hint_library"].action)
+            assert store.input_focus == "dialogue" and "图书馆" in store.input_text
+            assert store.action_text == atb_action_draft
+        return "layout_ok"
 
     def atb_selfcheck_click_input(kind):
         widget = renpy.get_screen("chat_ui").widgets[kind + "_input_focus"]

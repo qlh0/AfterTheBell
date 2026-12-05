@@ -339,3 +339,45 @@ def test_action_destination_api_renders_activity_scene(client):
     assert data["presentation"]["scene_id"] == "library"
     assert data["presentation"]["event_badge"]
     assert data["narration"]
+
+
+def test_action_hints_follow_location_activity_and_teacher(client):
+    started = client.post("/game/start").json()
+    url = f"/game/{started['game_id']}"
+
+    def hints(result):
+        return {hint["text"] for hint in result["presentation"]["action_suggestions"]}
+
+    classroom = hints(started)
+    assert {"去走廊", "去图书馆", "调查抽屉", "翻开笔记本", "查看分班表", "找老师"} <= classroom
+    assert "去小卖部" not in classroom
+
+    teacher = client.post(url + "/interact", json={
+        "text": "找老师", "mode": "action", "request_id": "hints_teacher",
+    }).json()
+    assert teacher["presentation"]["teacher_active"]
+    assert {item["id"] for item in teacher["suggestions"]} == {"teacher_class", "teacher_study", "teacher_homework"}
+    assert "找老师" not in hints(teacher)
+
+    client.post(url + "/advance", json={"intent": "find_xuzhi", "request_id": "hints_leave_teacher"})
+    gate = client.post(url + "/advance", json={"request_id": "hints_gate"}).json()
+    assert "去小卖部" in hints(gate)
+    assert not {"去走廊", "去图书馆", "调查抽屉"} & hints(gate)
+    shop = client.post(url + "/interact", json={
+        "text": "去小卖部", "mode": "action", "request_id": "hints_shop",
+    }).json()
+    assert not {"去小卖部", "回校门口", "找老师"} & hints(shop)
+    assert hints(client.get(url + "/state").json()) == hints(shop)
+
+
+def test_action_hints_offer_return_after_activity_and_stop_at_closure(engine, db):
+    game_id = engine.start()["game_id"]
+    state = db.load_state(game_id)
+    state.update(scene="library", return_scene="school_gate", active_storylet=None)
+    db.save_state(state)
+    hints = engine.get_state(game_id)["presentation"]["action_suggestions"]
+    assert [hint["text"] for hint in hints] == ["回校门口"]
+
+    state.update(day=2, scene="school_gate", turn_index=state["budget"]["hard_end_at"] - 2)
+    db.save_state(state)
+    assert engine.get_state(game_id)["presentation"]["action_suggestions"] == []

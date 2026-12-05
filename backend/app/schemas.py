@@ -16,6 +16,14 @@ ENDING_PHASES = ("none", "eligible", "prepared", "committed")
 PLANNING_STATUS = ("not_required", "scheduled", "skipped", "activated", "none")
 
 
+class Suggestion(BaseModel):
+    """可放入对话或行动输入框的参考文本。"""
+
+    id: str
+    label: str
+    text: str
+
+
 class Presentation(BaseModel):
     scene_id: str = "classroom"
     sprite_id: str = "xuzhi_guarded"
@@ -27,6 +35,7 @@ class Presentation(BaseModel):
     prop_caption: str = ""
     event_title: str | None = None
     event_badge: bool = False
+    action_suggestions: list[Suggestion] = Field(default_factory=list)
 
     @field_validator("scene_id")
     @classmethod
@@ -75,14 +84,6 @@ class EndingBlock(BaseModel):
     subtitle: str = ""
     epilogue: list[str] = Field(default_factory=list)
     closing_line: str = ""
-
-
-class Suggestion(BaseModel):
-    """「可以这么说」提示：只是可编辑的参考句，不是强制选项。"""
-
-    id: str
-    label: str
-    text: str
 
 
 class StartRequest(BaseModel):

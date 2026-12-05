@@ -21,6 +21,13 @@ style chip_button_text is button_text:
     color "#a9b8cd"
     hover_color "#ffe0b5"
 
+style action_chip_button is chip_button:
+    background Solid("#27312e")
+    hover_background Solid("#35423c")
+
+style action_chip_button_text is chip_button_text:
+    color "#bcc9c2"
+
 style log_button is button:
     background Solid("#0a0e16d8")
     hover_background Solid("#16202e")
@@ -43,14 +50,16 @@ screen chat_entry(item):
         text ("{color=#f2c9a2}" + name + "{/color}  " + shown) size 19 color "#eaeff8"
 
 
-screen chat_ui(selfcheck_enter=False, selfcheck_focus=None):
+screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=None):
     modal True
     zorder 50
 
     if store.input_caret_end:
         timer 0.01 action Function(atb_apply_input_caret)
 
-    if selfcheck_enter and store.selfcheck_mode:
+    if selfcheck_layout and store.selfcheck_mode:
+        timer 0.25 action Function(atb_selfcheck_layout, selfcheck_layout)
+    elif selfcheck_enter and store.selfcheck_mode:
         if selfcheck_focus:
             timer 0.1 action Function(atb_selfcheck_click_input, selfcheck_focus)
         timer 0.3 action Function(atb_selfcheck_enter)
@@ -88,79 +97,67 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None):
                             use chat_entry(item)
 
     else:
-        ## ---------------- 底部对话面板（固定高度，留白一致） ----------------
         frame:
             background Solid("#0a0e16f0")
             xfill True
+            yfill False
             yalign 1.0
-            ysize 290
             padding (24, 14)
 
-            fixed:
-                xfill True
-                ysize 262
+            vbox:
+                spacing 8
 
-                vbox:
-                    spacing 6
+                hbox:
+                    spacing 10
+                    if store.panel_mode == "narration" or (store.current_dialogue and store.current_speaker == "narrator"):
+                        text "旁白" size 20 color "#b3c0d2" bold True
+                    elif store.current_dialogue:
+                        text ("老师" if store.current_speaker == "teacher" else "许栀") size 20 color "#f2c9a2" bold True
+                    else:
+                        text "放学后" size 20 color "#b3c0d2" bold True
+                    if store.current_event_title:
+                        text "- [current_event_title]" size 14 color "#93a1b8" yalign 0.5
+                    null width 1
+                    text store.day_label size 12 color "#8fa0b8" yalign 0.6
+                    text "/" size 12 color "#5f6f86" yalign 0.6
+                    text ("序章" if store.turn_index == 0 else "第%d回合" % store.turn_index):
+                        size 12
+                        color "#6f7d94"
+                        yalign 0.6
 
-                    hbox:
-                        spacing 10
-                        if store.panel_mode == "narration" or (store.current_dialogue and store.current_speaker == "narrator"):
-                            text "旁白" size 20 color "#b3c0d2" bold True
-                        elif store.current_dialogue:
-                            text ("老师" if store.current_speaker == "teacher" else "许栀") size 20 color "#f2c9a2" bold True
-                        else:
-                            text "放学后" size 20 color "#b3c0d2" bold True
-                        if store.current_event_title:
-                            text "- [current_event_title]" size 14 color "#93a1b8" yalign 0.5
-                        null width 1
-                        text store.day_label size 12 color "#8fa0b8" yalign 0.6
-                        text "/" size 12 color "#5f6f86" yalign 0.6
-                        text ("序章" if store.turn_index == 0 else "第%d回合" % store.turn_index):
-                            size 12
-                            color "#6f7d94"
-                            yalign 0.6
+                if store.panel_mode == "narration":
+                    ## 旁白页：只显示旁白，不显示任何对话或输入框
+                    viewport:
+                        ysize 140
+                        mousewheel True
+                        draggable True
+                        vbox:
+                            spacing 10
+                            for line in store.current_narration:
+                                text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
 
-                    if store.panel_mode == "narration":
-                        ## 旁白页：只显示旁白，不显示任何对话或输入框
+                else:
+                    $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff)
+                    if store.current_dialogue:
                         viewport:
-                            ysize 140
+                            id "chat_body"
+                            ymaximum 116
+                            yfill False
                             mousewheel True
                             draggable True
-                            vbox:
-                                spacing 10
-                                for line in store.current_narration:
-                                    text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
+                            text atb_literal(store.current_dialogue):
+                                size 20
+                                color "#eaeff8"
+                                xsize 1180
 
-                    else:
-                        ## 对话、建议与两个独立的输入框
-                        $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff)
-                        if store.current_dialogue:
-                            viewport:
-                                ysize 75
-                                mousewheel True
-                                draggable True
-                                text atb_literal(store.current_dialogue):
-                                    size 20
-                                    color "#eaeff8"
-                                    xsize 1180
-                        $ _visible_suggestions = atb_visible_suggestions() if can_input and not store.teacher_active else []
-                        if _visible_suggestions:
-                            hbox:
-                                spacing 8
-                                for sug in _visible_suggestions:
-                                    textbutton sug["label"]:
-                                        style "chip_button"
-                                        action [Function(atb_mark_suggestion_used, sug["text"]),
-                                                Function(atb_fill_suggestion, sug["text"])]
-
-                        if can_input:
-                            use atb_input_row("dialogue", "对老师" if store.teacher_active else "对许栀", "input_text", "chat_input", "发送", "send")
-                            use atb_input_row("action", "行动", "action_text", "action_input", "执行", "action")
+                    if can_input:
+                        vbox:
+                            spacing 14
+                            use atb_input_row("dialogue", "对老师" if store.teacher_active else "对许栀", "input_text", "chat_input", "发送", "send", atb_visible_suggestions())
+                            use atb_input_row("action", "行动", "action_text", "action_input", "执行", "action", store.action_suggestions)
 
                 ## 底部动作条：推进时间 / 结束本局（或旁白页的继续）
                 hbox:
-                    yalign 1.0
                     spacing 8
                     if store.panel_mode == "narration":
                         textbutton "继续":
@@ -209,30 +206,43 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None):
                 key "K_RETURN" action If(store.input_text.strip(), Return(("send", store.input_text)), NullAction())
 
 
-screen atb_input_row(kind, label, variable, widget_id, submit_label, event):
+screen atb_input_row(kind, label, variable, widget_id, submit_label, event, hints):
     $ focused = store.input_focus == kind
     $ draft = getattr(store, variable)
+    $ fill = ("#2d3833" if kind == "action" else "#2b3642") if focused else "#2a2b2d"
+    $ hover_fill = ("#35423b" if kind == "action" else "#35414d") if focused else "#353638"
     hbox:
         spacing 8
         fixed:
             xsize 90
             ysize 34
-            text label size 19 color ("#a8bfdc" if focused else "#858a94") yalign 0.5
-        button:
-            id (widget_id + "_focus")
-            action SetVariable("input_focus", kind)
-            background Solid(("#152523" if kind == "action" else "#18283e") if focused else "#22252b")
-            hover_background Solid(("#1e302d" if kind == "action" else "#20334d") if focused else "#29313c")
-            padding (12, 5)
-            xsize 990
-            input:
-                id widget_id
-                value VariableInputValue(variable, default=focused)
-                length 200
-                size 19
-                color ("#eef2f8" if focused else "#8c919b")
-                caret Solid("#f2c9a2", xsize=2)
-                xsize 958
+            text label size 19 color ("#c2ccd5" if focused else "#929396") yalign 0.5
+        vbox:
+            spacing 6
+            button:
+                id (widget_id + "_focus")
+                action SetVariable("input_focus", kind)
+                background Solid(fill)
+                hover_background Solid(hover_fill)
+                padding (12, 5)
+                xsize 990
+                input:
+                    id widget_id
+                    value VariableInputValue(variable, default=focused)
+                    length 200
+                    size 19
+                    color ("#eef0f2" if focused else "#919294")
+                    caret Solid("#e4c9ab", xsize=2)
+                    xsize 958
+            if hints:
+                hbox:
+                    spacing 8
+                    for hint in hints:
+                        button:
+                            id (widget_id + "_hint_" + hint["id"])
+                            style ("action_chip_button" if kind == "action" else "chip_button")
+                            action Function(atb_fill_suggestion, hint["text"], kind)
+                            text hint["label"] style ("action_chip_button_text" if kind == "action" else "chip_button_text")
         textbutton submit_label:
             style "chat_button"
             action Return((event, draft))

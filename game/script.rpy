@@ -67,6 +67,7 @@ default input_text = ""
 default action_text = ""
 default input_caret_end = False
 default suggestions = []
+default action_suggestions = []
 default used_suggestions = []
 default log_expanded = False
 default ending_data = None
@@ -154,6 +155,7 @@ label selfcheck:
             atb_selfcheck_note("ending_%s_ok res=%r" % (_eid, _ending_res))
     call selfcheck_integration
     call selfcheck_inputs
+    call selfcheck_suggestion_layout
     $ selfcheck_mode = False
     $ atb_selfcheck_note("done")
     $ renpy.quit()
@@ -229,7 +231,7 @@ label selfcheck_integration:
         pending_scene_opening = ""
         assert day == 2 and scene_id == "classroom"
         atb_selfcheck_note("integration_day_two_ok")
-        for _ in range(22):
+        for _action_turn in range(22):
             if ending_data:
                 break
             assert atb_send("观察四周", "action") is None
@@ -243,7 +245,7 @@ label selfcheck_integration:
         atb_commit_presentation(pending_day_presentation)
         pending_day_break = pending_day_presentation = None
         assert day == 2 and scene_id == "classroom"
-        for _ in range(16):
+        for _action_turn in range(16):
             assert atb_send("观察四周", "action") is None
         assert atb_send("找老师", "action") is None and turn_index == 17
         assert atb_send("成绩怎么提高？", "teacher") is None and turn_index == 18
@@ -281,6 +283,20 @@ label selfcheck_inputs:
     $ assert not input_text and action_text == "去图书馆"
     $ selfcheck_dual_input = False
     $ atb_selfcheck_note("integration_dual_inputs_ok")
+    return
+
+
+label selfcheck_suggestion_layout:
+    $ assert atb_start() is None
+    $ atb_render_scene(transition=False)
+    $ atb_set_turn([], "你怎么还在？")
+    $ input_text = "没发出去的对白"
+    $ _short_layout = renpy.call_screen("chat_ui", selfcheck_layout="short")
+    $ assert _short_layout == "layout_ok"
+    $ atb_set_turn([], ("等一下，那件事我想了很久。后来每次走到教室门口，我都想问你那天为什么没有跟我说话。" * 5)[:180])
+    $ _long_layout = renpy.call_screen("chat_ui", selfcheck_layout="long")
+    $ assert _long_layout == "layout_ok"
+    $ atb_selfcheck_note("integration_suggestion_layout_ok")
     return
 
 

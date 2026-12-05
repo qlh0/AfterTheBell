@@ -12,7 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from .. import game_state as gs
-from ..narrative.storylets import Storylet
+from ..narrative.storylets import Storylet, StoryletLibrary
+from . import exploration
 
 MAX_SUGGESTIONS = 4
 
@@ -24,6 +25,13 @@ def _item(sid: str, label: str, text: str) -> dict[str, str]:
 def suggestions(
     state: dict[str, Any], storylet: Storylet | None = None
 ) -> list[dict[str, str]]:
+    if state.get("teacher_active"):
+        return [
+            _item("teacher_class", "问分班", "老师，分班结果什么时候会确定？"),
+            _item("teacher_study", "问复习", "老师，最近复习应该从哪里着手？"),
+            _item("teacher_homework", "问作业", "老师，我有道作业题没弄懂，可以问问你吗？"),
+        ]
+
     facts = state["facts"]
     rel = state["relationship"]
     items: list[dict[str, str]] = []
@@ -140,3 +148,51 @@ def suggestions(
         seen.add(item["id"])
         unique.append(item)
     return unique[:MAX_SUGGESTIONS]
+
+
+_ACTIVITY_HINTS = {
+    "corridor": ("visit_corridor", "去走廊"),
+    "library": ("visit_library", "去图书馆"),
+    "shop": ("visit_shop", "去小卖部"),
+}
+
+
+def action_suggestions(
+    state: dict[str, Any],
+    library: StoryletLibrary,
+    teacher_profile: dict,
+    *,
+    storylets_enabled: bool,
+    closing: bool,
+) -> list[dict[str, str]]:
+    if state["ending_phase"] == "committed" or state.get("teacher_handoff"):
+        return []
+    if closing or state.get("active_storylet") == "school_gate_finale":
+        return []
+
+    scene = state["scene"]
+    teacher_active = state.get("teacher_active")
+    if not state.get("active_storylet") and (
+        scene == "shop" or (scene in gs.OPTIONAL_SCENES and state.get("return_scene") == "school_gate")
+    ):
+        return [_item("return_to_gate", "回校门口", "回校门口")]
+
+    items = []
+    if storylets_enabled:
+        for activity in library.manual_eligible(state):
+            hint = _ACTIVITY_HINTS.get(activity.enter_scene)
+            if hint:
+                action_id, text = hint
+                items.append(_item(action_id, text, text))
+    if scene == "classroom":
+        if not state["facts"].get("notebook_discovered"):
+            items.append(_item("discover_notebook", "调查抽屉", "调查抽屉"))
+        items.extend([
+            _item("read_notebook", "翻开笔记本", "翻开笔记本"),
+            _item("read_class_form", "查看分班表", "查看分班表"),
+        ])
+    if not teacher_active and exploration.teacher_available(state, teacher_profile):
+        items.append(_item("talk_to_teacher", "找老师", "找老师"))
+    if not items and not state.get("gave_space") and not teacher_active:
+        items.append(_item("give_space", "给许栀一点空间", "给许栀一点空间"))
+    return items

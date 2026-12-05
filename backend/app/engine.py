@@ -426,8 +426,6 @@ class Engine:
         response["speaker"] = speaker
         if state.get("teacher_handoff"):
             response["teacher_handoff"] = state["teacher_handoff"]
-        if state["teacher_active"]:
-            response["suggestions"] = []
         response["diary"] = diary_rules.view(state, diary_entry)
         response["ui_hints"]["diary_notice"] = response["diary"]["notice"]
         def write_context(conn: Connection) -> None:
@@ -627,7 +625,7 @@ class Engine:
             "game_id": state["game_id"], "branch_id": state["branch_id"],
             "state_version": state["state_version"], "state": self._public_state(state),
             "presentation": presentation,
-            "suggestions": [] if state.get("teacher_active") else suggestion_rules.suggestions(state, active),
+            "suggestions": suggestion_rules.suggestions(state, active),
             "diary_count": len(state.get("diary", [])),
             "teacher_handoff": state.get("teacher_handoff"),
             "ending": ending_rules.ending_block(state, self.content) if state["ending_phase"] == "committed" else None,
@@ -1260,6 +1258,11 @@ class Engine:
             "prop_caption": exploration.PROP_CAPTIONS.get(state.get("prop_view"), ""),
             "event_title": None,
             "event_badge": False,
+            "action_suggestions": suggestion_rules.action_suggestions(
+                state, self.content.storylets, self.content.characters["teacher"],
+                storylets_enabled=config.STORYLETS_ENABLED,
+                closing=state["turn_index"] >= self._teacher_last_turn(state),
+            ),
         }
 
     def _interact_response(
