@@ -36,7 +36,7 @@ default branch_id = "main"
 default teacher_active = False
 default teacher_handoff = None
 default teacher_day_transition = False
-default input_mode = "xuzhi"
+default input_focus = "dialogue"
 default current_speaker = "xuzhi"
 default prop_view = None
 default prop_caption = ""
@@ -64,6 +64,7 @@ default current_narration = []
 default current_dialogue = ""
 default panel_mode = "dialogue"
 default input_text = ""
+default action_text = ""
 default input_caret_end = False
 default suggestions = []
 default used_suggestions = []
@@ -72,6 +73,7 @@ default ending_data = None
 default backend_ok = False
 default backend_error = ""
 default selfcheck_mode = False
+default selfcheck_dual_input = False
 default selfcheck_shot_name = "chat"
 
 
@@ -151,6 +153,7 @@ label selfcheck:
             _ending_res = renpy.call_screen("ending_view", _all_endings[_eid])
             atb_selfcheck_note("ending_%s_ok res=%r" % (_eid, _ending_res))
     call selfcheck_integration
+    call selfcheck_inputs
     $ selfcheck_mode = False
     $ atb_selfcheck_note("done")
     $ renpy.quit()
@@ -184,7 +187,7 @@ label selfcheck_integration:
     $ atb_selfcheck_note("integration_prop_ok")
     python:
         assert atb_send("找老师", "action") is None
-        assert current_speaker == "teacher" and teacher_active and input_mode == "teacher"
+        assert current_speaker == "teacher" and teacher_active and input_focus == "dialogue"
         assert atb_send("数学成绩怎么提高？") is None and current_speaker == "teacher"
         assert diary_count == 0
         atb_render_scene(transition=False)
@@ -194,7 +197,7 @@ label selfcheck_integration:
     $ atb_selfcheck_note("integration_teacher_ok")
     $ _teacher_turn = turn_index
     $ assert atb_advance("find_xuzhi") is None and turn_index == _teacher_turn
-    $ assert not teacher_active and input_mode == "xuzhi"
+    $ assert not teacher_active and input_focus == "dialogue"
     $ atb_fill_suggestion("我答应你周五在梧桐树下等你。")
     $ _key_result = renpy.call_screen("chat_ui", selfcheck_enter=True)
     python:
@@ -252,15 +255,39 @@ label selfcheck_integration:
         assert _handoff_result == ("find_xuzhi", None)
         assert atb_advance("find_xuzhi") is None and turn_index == 18
         assert not teacher_handoff and not current_dialogue
-        assert scene_id == "school_gate" and input_mode == "xuzhi"
+        assert scene_id == "school_gate" and input_focus == "dialogue"
         atb_selfcheck_note("integration_teacher_handoff_ok")
+    return
+
+
+label selfcheck_inputs:
+    $ assert atb_start() is None
+    $ atb_render_scene(transition=False)
+    $ panel_mode = "dialogue"
+    $ selfcheck_dual_input = True
+    $ input_text = "我只是想和你说说话。"
+    $ _empty_result = renpy.call_screen("chat_ui", selfcheck_enter=True, selfcheck_focus="action")
+    $ assert _empty_result == ("key_timeout", None)
+    $ action_text = "观察四周"
+    $ _action_result = renpy.call_screen("chat_ui", selfcheck_enter=True)
+    $ assert _action_result == ("action", "观察四周")
+    $ assert atb_send(_action_result[1], "action") is None
+    $ assert not action_text and input_text == "我只是想和你说说话。"
+    $ panel_mode = "dialogue"
+    $ action_text = "去图书馆"
+    $ _dialogue_result = renpy.call_screen("chat_ui", selfcheck_enter=True, selfcheck_focus="chat")
+    $ assert _dialogue_result == ("send", "我只是想和你说说话。")
+    $ assert atb_send(_dialogue_result[1]) is None
+    $ assert not input_text and action_text == "去图书馆"
+    $ selfcheck_dual_input = False
+    $ atb_selfcheck_note("integration_dual_inputs_ok")
     return
 
 
 label start:
     $ quick_menu = False
     $ chat_log = []
-    $ input_text = ""
+    $ input_text = action_text = ""
     $ suggestions = []
     $ log_expanded = False
     $ ending_data = None
@@ -337,6 +364,8 @@ label chat_loop:
 
     if _res[0] == "advance":
         $ _err = atb_advance()
+    elif _res[0] == "action":
+        $ _err = atb_send(_res[1], "action")
     elif _res[0] == "find_xuzhi":
         $ _err = atb_advance("find_xuzhi")
     elif _res[0] == "retry":

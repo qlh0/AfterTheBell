@@ -60,8 +60,6 @@ init -10 python:
         store.sprite_id = sprite if atb_image_valid(sprite, ATB_SPRITES) else "xuzhi_guarded"
         store.current_event_title = presentation.get("event_title")
         store.teacher_active = bool(presentation.get("teacher_active"))
-        if store.input_mode == "teacher" and not store.teacher_active:
-            store.input_mode = "xuzhi"
         prop = presentation.get("prop_view")
         prop_scene = presentation.get("prop_scene")
         if atb_image_valid(prop, ATB_PROPS) and prop_scene in ATB_SCENES:
@@ -133,6 +131,7 @@ init -10 python:
     def atb_fill_suggestion(text):
         """填入建议后，下一帧把光标移到末尾；直接 SetVariable 会保留旧光标位置。"""
         store.input_text = text or ""
+        store.input_focus = "dialogue"
         store.input_caret_end = True
         renpy.restart_interaction()
 
@@ -156,7 +155,9 @@ init -10 python:
         store.diary_entries = []
         store.diary_count = 0
         store.diary_notice = ""
-        store.input_mode = "xuzhi"
+        store.input_text = store.action_text = ""
+        store.input_focus = "dialogue"
+        store.input_caret_end = False
         store.teacher_active = False
         store.teacher_handoff = None
         store.teacher_day_transition = False
@@ -184,7 +185,6 @@ init -10 python:
         handoff = store.teacher_handoff
         atb_commit_presentation(handoff["presentation"])
         atb_set_turn([], handoff["dialogue"], "teacher")
-        store.input_mode = "teacher"
         store.log_expanded = False
 
     def atb_consume(data):
@@ -208,9 +208,7 @@ init -10 python:
         else:
             atb_apply_presentation(data["presentation"])
         if speaker == "teacher" and store.teacher_active:
-            store.input_mode = "teacher"
-        elif store.input_mode == "action":
-            store.input_mode = "teacher" if store.teacher_active else "xuzhi"
+            store.input_focus = "dialogue"
         store.prop_pending = bool(store.prop_view)
         store.suggestions = data.get("suggestions", []) or []
         diary = data.get("diary") or {}
@@ -218,14 +216,6 @@ init -10 python:
         store.diary_notice = diary.get("banner", "")
         store.ending_data = data.get("ending")
         renpy.block_rollback()
-
-    def atb_select_input(mode):
-        if store.pending_request or store.teacher_handoff or (
-            mode == "teacher" and not store.teacher_active
-        ) or (mode == "xuzhi" and store.teacher_active):
-            return
-        store.input_mode = mode
-        store.input_caret_end = True
 
     def atb_retry():
         pending = store.pending_request
@@ -248,12 +238,16 @@ init -10 python:
             mode = payload["mode"]
             if mode == "xuzhi":
                 atb_mark_suggestion_used(text)
-            atb_append("action" if mode == "action" else "player", text)
-        store.input_text = ""
+            if mode == "action":
+                store.action_text = ""
+                atb_append("action", text)
+            else:
+                store.input_text = ""
+                atb_append("player", text)
         atb_consume(data)
         if payload.get("intent") == "find_xuzhi":
             store.teacher_day_transition = bool(store.pending_day_break)
-            store.input_mode = "xuzhi"
+            store.input_focus = "dialogue"
             store.input_caret_end = True
             atb_set_turn([], data.get("scene_opening", ""), "narrator")
             store.pending_scene_opening = ""
@@ -269,7 +263,7 @@ init -10 python:
             return "请先点继续。"
         store.pending_request = ("interact", {
             "text": text,
-            "mode": mode or store.input_mode,
+            "mode": mode or ("teacher" if store.teacher_active else "xuzhi"),
             "request_id": atb_new_request_id(),
             "expected_state_version": store.state_version,
         })
@@ -307,8 +301,9 @@ init -10 python:
         store.teacher_handoff = data.get("teacher_handoff")
         store.teacher_day_transition = False
         store.pending_request = None
-        store.input_text = ""
-        store.input_mode = "xuzhi"
+        store.input_text = store.action_text = ""
+        store.input_focus = "dialogue"
+        store.input_caret_end = False
         store.suggestions = data.get("suggestions", [])
         store.used_suggestions = []
         store.diary_count = data.get("diary_count", 0)
@@ -333,21 +328,23 @@ init -10 python:
             atb_show_teacher_handoff()
         else:
             atb_commit_presentation(data["presentation"])
-        if store.teacher_active:
-            store.input_mode = "teacher"
         store.prop_pending = bool(store.prop_view)
         store.displayed_scene = store.displayed_sprite = None
         renpy.block_rollback()
 
-    def atb_sync():
+    def atb_sync(preserve_drafts=False):
         data, err = atb_http("/game/%s/state?include_history=true" % store.game_id, timeout=10)
         if err is None:
+            drafts = (store.input_text, store.action_text, store.input_focus)
+            same_branch = data.get("branch_id", "main") == store.branch_id
             atb_apply_authority(data)
+            if preserve_drafts and same_branch:
+                store.input_text, store.action_text, store.input_focus = drafts
         return err
 
     def atb_log_error(err):
         if err.startswith("409:"):
-            sync_error = atb_sync()
+            sync_error = atb_sync(preserve_drafts=True)
             renpy.notify("时间线已同步，请确认后再操作。" if sync_error is None else "同步失败，请稍后再试。")
         elif err.startswith("404:"):
             renpy.notify("找不到这一局的存档，请重新开始。")
@@ -373,14 +370,26 @@ init -10 python:
         atb_apply_authority(data)
         return None
 
+    def atb_selfcheck_click_input(kind):
+        widget = renpy.get_screen("chat_ui").widgets[kind + "_input_focus"]
+        renpy.run(widget.action)
+
     def atb_selfcheck_enter():
-        widget = renpy.get_screen("chat_ui").widgets.get("chat_input")
+        widgets = renpy.get_screen("chat_ui").widgets
+        chat = widgets.get("chat_input")
+        action = widgets.get("action_input")
         if store.teacher_handoff:
-            assert widget is None, "input is visible before the teacher handoff"
+            assert chat is None and action is None, "inputs are visible before the teacher handoff"
             atb_screenshot("teacher_handoff")
         else:
-            assert widget.caret_pos == len(widget.content), "input caret did not move to the end"
-        renpy.queue_event("K_RETURN")
+            active, inactive = (action, chat) if store.input_focus == "action" else (chat, action)
+            assert active.editable and not inactive.editable, "only the focused field should accept input"
+            if store.input_focus == "dialogue" and not store.selfcheck_dual_input:
+                assert chat.caret_pos == len(chat.content), "input caret did not move to the end"
+        pygame = renpy.pygame
+        pygame.event.post(pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="", repeat=False,
+        ))
 
     def atb_screenshot(name):
         """开发自检用：把当前画面存到 game/ 下，便于核对 UI。"""

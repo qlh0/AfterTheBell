@@ -43,7 +43,7 @@ screen chat_entry(item):
         text ("{color=#f2c9a2}" + name + "{/color}  " + shown) size 19 color "#eaeff8"
 
 
-screen chat_ui(selfcheck_enter=False):
+screen chat_ui(selfcheck_enter=False, selfcheck_focus=None):
     modal True
     zorder 50
 
@@ -51,7 +51,9 @@ screen chat_ui(selfcheck_enter=False):
         timer 0.01 action Function(atb_apply_input_caret)
 
     if selfcheck_enter and store.selfcheck_mode:
-        timer 0.2 action Function(atb_selfcheck_enter)
+        if selfcheck_focus:
+            timer 0.1 action Function(atb_selfcheck_click_input, selfcheck_focus)
+        timer 0.3 action Function(atb_selfcheck_enter)
         timer 1.5 action Return(("key_timeout", None))
     elif store.selfcheck_mode:
         timer 0.8 action [Function(atb_screenshot, store.selfcheck_shot_name), Return(("quit", None))]
@@ -91,12 +93,12 @@ screen chat_ui(selfcheck_enter=False):
             background Solid("#0a0e16f0")
             xfill True
             yalign 1.0
-            ysize 236
+            ysize 290
             padding (24, 14)
 
             fixed:
                 xfill True
-                ysize 208
+                ysize 262
 
                 vbox:
                     spacing 6
@@ -131,13 +133,18 @@ screen chat_ui(selfcheck_enter=False):
                                     text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
 
                     else:
-                        ## 对话页：只显示她这一句 + 建议回复 + 输入框
+                        ## 对话、建议与两个独立的输入框
+                        $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff)
                         if store.current_dialogue:
-                            text atb_literal(store.current_dialogue):
-                                size 20
-                                color "#eaeff8"
-                                xsize 1180
-                        $ _visible_suggestions = atb_visible_suggestions() if store.input_mode == "xuzhi" and not store.pending_request and not store.teacher_handoff else []
+                            viewport:
+                                ysize 75
+                                mousewheel True
+                                draggable True
+                                text atb_literal(store.current_dialogue):
+                                    size 20
+                                    color "#eaeff8"
+                                    xsize 1180
+                        $ _visible_suggestions = atb_visible_suggestions() if can_input and not store.teacher_active else []
                         if _visible_suggestions:
                             hbox:
                                 spacing 8
@@ -147,27 +154,9 @@ screen chat_ui(selfcheck_enter=False):
                                         action [Function(atb_mark_suggestion_used, sug["text"]),
                                                 Function(atb_fill_suggestion, sug["text"])]
 
-                        if not store.pending_day_break and not store.pending_request and not store.teacher_handoff:
-                            hbox:
-                                spacing 8
-                                $ input_label = {"xuzhi": "对许栀", "teacher": "对老师", "action": "行动"}[store.input_mode]
-                                text (input_label + "：") size 19 color "#7f9dcb" yalign 0.5
-                                frame:
-                                    background Solid("#151d2b")
-                                    padding (12, 5)
-                                    xsize 978
-                                    input:
-                                        id "chat_input"
-                                        value VariableInputValue("input_text")
-                                        length 200
-                                        size 19
-                                        color "#eef2f8"
-                                        caret Solid("#f2c9a2", xsize=2)
-                                        xsize 938
-                                textbutton "发送":
-                                    style "chat_button"
-                                    action If(store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
-                                    sensitive not store.pending_day_break and store.input_text.strip() != ""
+                        if can_input:
+                            use atb_input_row("dialogue", "对老师" if store.teacher_active else "对许栀", "input_text", "chat_input", "发送", "send")
+                            use atb_input_row("action", "行动", "action_text", "action_input", "执行", "action")
 
                 ## 底部动作条：推进时间 / 结束本局（或旁白页的继续）
                 hbox:
@@ -190,23 +179,8 @@ screen chat_ui(selfcheck_enter=False):
                     else:
                         if store.teacher_active:
                             textbutton "去找许栀" style "chat_button" action Return(("find_xuzhi", None))
-                            textbutton "和老师说话":
-                                style "chat_button"
-                                selected store.input_mode == "teacher"
-                                action Function(atb_select_input, "teacher")
-                        else:
-                            textbutton "和许栀说话":
-                                style "chat_button"
-                                selected store.input_mode == "xuzhi"
-                                action Function(atb_select_input, "xuzhi")
-                        textbutton "行动":
-                            style "chat_button"
-                            selected store.input_mode == "action"
-                            action Function(atb_select_input, "action")
                         textbutton "推进时间" style "chat_button" action Return(("advance", None))
                         textbutton "结束本局" style "chat_button" action Return(("quit", None))
-                        if store.input_mode == "action":
-                            text "例如：调查抽屉、去图书馆、找老师" size 15 color "#98aac5" yalign 0.6
 
         if not store.teacher_handoff:
             hbox:
@@ -228,8 +202,41 @@ screen chat_ui(selfcheck_enter=False):
             key "K_RETURN" action Return(("day_transition", None))
         elif store.teacher_handoff and not store.pending_request:
             key "K_RETURN" action Return(("find_xuzhi", None))
-        elif not store.pending_request and store.input_text.strip():
-            key "K_RETURN" action Return(("send", store.input_text))
+        elif not store.pending_request:
+            if store.input_focus == "action":
+                key "K_RETURN" action If(store.action_text.strip(), Return(("action", store.action_text)), NullAction())
+            else:
+                key "K_RETURN" action If(store.input_text.strip(), Return(("send", store.input_text)), NullAction())
+
+
+screen atb_input_row(kind, label, variable, widget_id, submit_label, event):
+    $ focused = store.input_focus == kind
+    $ draft = getattr(store, variable)
+    hbox:
+        spacing 8
+        fixed:
+            xsize 90
+            ysize 34
+            text label size 19 color ("#a8bfdc" if focused else "#858a94") yalign 0.5
+        button:
+            id (widget_id + "_focus")
+            action SetVariable("input_focus", kind)
+            background Solid(("#152523" if kind == "action" else "#18283e") if focused else "#22252b")
+            hover_background Solid(("#1e302d" if kind == "action" else "#20334d") if focused else "#29313c")
+            padding (12, 5)
+            xsize 990
+            input:
+                id widget_id
+                value VariableInputValue(variable, default=focused)
+                length 200
+                size 19
+                color ("#eef2f8" if focused else "#8c919b")
+                caret Solid("#f2c9a2", xsize=2)
+                xsize 958
+        textbutton submit_label:
+            style "chat_button"
+            action Return((event, draft))
+            sensitive focused and bool(draft.strip())
 
 
 style atb_diary_vscrollbar is vscrollbar:
@@ -253,37 +260,41 @@ screen diary_book(entries, error=None):
         ysize 580
         padding (28, 22)
         background Solid("#171619")
-        vbox:
-            spacing 16
-            hbox:
-                xfill True
-                text "许栀的便签本" color "#f2c9a2" size 29
-                text ("%d 页" % len(entries)) color "#a89a91" size 17 yalign 0.6
-                null width 16
-                textbutton "合上" style "chat_button" action Return()
-            if error:
-                text atb_literal(error) color "#f2c9a2" size 20
-            elif not entries:
-                text "本子里还没有便签。" color "#c7d3e3" size 20
-            else:
-                viewport:
-                    mousewheel True
-                    draggable True
-                    scrollbars "vertical"
-                    style_prefix "atb_diary"
-                    ysize 450
-                    vbox:
-                        spacing 14
-                        for entry in reversed(entries):
-                            frame:
-                                background Solid("#252226")
-                                padding (14, 12)
-                                xfill True
-                                vbox:
-                                    spacing 5
-                                    text ("%s / %s / %s" % (entry["day_label"], entry["scene_label"], entry["label"])) color "#c8ab92" size 16
-                                    text atb_literal("「%s」" % entry["quote"]) color "#f1e9df" size 22 xmaximum 720
-                                    text atb_literal(entry["note"]) color "#b9a9ac" size 18 xmaximum 720
+        fixed:
+            xfill True
+            yfill True
+            vbox:
+                spacing 16
+                hbox:
+                    xfill True
+                    text "许栀的便签本" color "#f2c9a2" size 29
+                    null width 16
+                    textbutton "合上" style "chat_button" action Return()
+                if error:
+                    text atb_literal(error) color "#f2c9a2" size 20
+                elif not entries:
+                    text "本子里还没有便签。" color "#c7d3e3" size 20
+                else:
+                    viewport:
+                        mousewheel True
+                        draggable True
+                        scrollbars "vertical"
+                        style_prefix "atb_diary"
+                        ysize 425
+                        vbox:
+                            spacing 14
+                            for entry in reversed(entries):
+                                frame:
+                                    background Solid("#252226")
+                                    padding (14, 12)
+                                    xfill True
+                                    vbox:
+                                        spacing 5
+                                        text ("%s / %s / %s" % (entry["day_label"], entry["scene_label"], entry["label"])) color "#c8ab92" size 16
+                                        text atb_literal("「%s」" % entry["quote"]) color "#f1e9df" size 22 xmaximum 720
+                                        text atb_literal(entry["note"]) color "#b9a9ac" size 18 xmaximum 720
+            if not error:
+                text ("%d 条便签" % len(entries)) color "#a89a91" size 17 xalign 0.5 yalign 1.0
 
 
 screen prop_detail(prop_id, scene_id, caption=""):
