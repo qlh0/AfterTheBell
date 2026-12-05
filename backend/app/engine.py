@@ -22,13 +22,14 @@ from .memory import store as memory_store
 from .narrative import director_llm, scheduler
 from .rules import actions as action_rules
 from .rules import class_talk
-from .rules import day_plan
 from .rules import goals as goal_rules
 from .rules import endings as ending_rules
 from .rules import meaningful_turn, storylet_resolution, suggestions as suggestion_rules
 from .rules import npc_intents
 from .rules import storylet_progress as progress_rules
 from .rules import threads as thread_rules
+
+DAY_TWO_OPENING = "第二天放学后，教室里只剩下你们两个。"
 
 OPENING_NARRATION = [
     "放学铃响过二十分钟，教室里只剩下你们两个。这一周她回消息一直很慢，放学也总是先走——你还没找到机会问她。",
@@ -59,10 +60,6 @@ class GameNotEnded(Exception):
     def __init__(self, game_id: str) -> None:
         super().__init__(f"本局还没有结束：{game_id}")
         self.game_id = game_id
-
-
-class DayPlanNotAvailable(Exception):
-    pass
 
 
 class Engine:
@@ -119,8 +116,8 @@ class Engine:
         base_version = state["state_version"]
         changes: list[dict[str, Any]] = []
         narration: list[str] = []
-        if state.get("pending_day_opening"):
-            narration.append(state.pop("pending_day_opening"))
+        if state.pop("legacy_scene_opening", False):
+            narration.append(DAY_TWO_OPENING)
         events: list[dict[str, Any]] = []
         memories: list[dict[str, Any]] = []
 
@@ -484,6 +481,10 @@ class Engine:
         state["state_version"] = base_version + 1
         current_active = self.content.storylets.get(state["active_storylet"])
 
+        scene_opening = self._scene_opening(state, before_day)
+        if scene_opening:
+            narration.append(scene_opening)
+
         response = self._interact_response(
             state=state,
             request_id=request_id,
@@ -497,6 +498,7 @@ class Engine:
             notes=notes,
         )
 
+        response["scene_opening"] = scene_opening
         if not self.db.save_state_cas(state, base_version, request_id, "interact", response):
             latest = self.db.load_state(game_id) or state
             raise VersionConflict(latest.get("state_version", -1), latest)
@@ -535,8 +537,8 @@ class Engine:
         base_version = state["state_version"]
         narration: list[str] = []
         changes: list[dict[str, Any]] = []
-        if state.get("pending_day_opening"):
-            narration.append(state.pop("pending_day_opening"))
+        if state.pop("legacy_scene_opening", False):
+            narration.append(DAY_TWO_OPENING)
         events: list[dict[str, Any]] = []
 
         before_scene = state["scene"]
@@ -618,7 +620,11 @@ class Engine:
         state["npc"]["current_emotion"] = gs.derive_emotion(state)
         state["state_version"] = base_version + 1
         active = self.content.storylets.get(state["active_storylet"])
+        scene_opening = self._scene_opening(state, before_day)
+        if scene_opening:
+            narration.append(scene_opening)
         response = {
+            "scene_opening": scene_opening,
             "game_id": game_id,
             "request_id": request_id,
             "state_version": state["state_version"],
@@ -644,65 +650,6 @@ class Engine:
         for ev in events:
             self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
                               state["state_version"], branch_id=branch_id)
-        return response
-
-    def submit_day_plan(
-        self,
-        game_id: str,
-        text: str,
-        request_id: str,
-        expected_state_version: int | None = None,
-    ) -> dict[str, Any]:
-        """第二天开始时保存玩家的一句轻量计划；只影响开场和提示，不改事实/关系。"""
-        state = self.db.load_state(game_id)
-        if state is None:
-            raise GameNotFound(game_id)
-        branch_id = state.get("branch_id", "main")
-        cached = self.db.get_cached_response(game_id, request_id, branch_id)
-        if cached is not None:
-            return cached
-        if state["ending_phase"] == "committed":
-            raise EndingCommitted(state.get("ending_id"))
-        if expected_state_version is not None and expected_state_version != state["state_version"]:
-            raise VersionConflict(state["state_version"], state)
-        if int(state.get("day", 1)) != 2 or state["scene"] != "classroom":
-            raise DayPlanNotAvailable("第二天计划只能在第二天教室开始时提交")
-        current = state.get("day2_plan") or {}
-        if current.get("status") == "consumed":
-            raise DayPlanNotAvailable("第二天计划已经提交过")
-        if current.get("status") not in (None, "none", "pending"):
-            raise DayPlanNotAvailable("当前不能提交第二天计划")
-
-        base_version = state["state_version"]
-        plan = day_plan.plan_payload(text)
-        state["day2_plan"] = plan
-        state.pop("pending_day_opening", None)
-        state["state_version"] = base_version + 1
-
-        response = {
-            "game_id": game_id,
-            "request_id": request_id,
-            "state_version": state["state_version"],
-            "narration": [plan["opening"]],
-            "opening": plan["opening"],
-            "day2_plan": dict(plan),
-            "presentation": self._presentation(state),
-            "suggestions": suggestion_rules.suggestions(state, None),
-            "turn": self._turn_view(state),
-            "state": self._public_state(state),
-        }
-        if not self.db.save_state_cas(state, base_version, request_id, "day-plan", response):
-            latest = self.db.load_state(game_id) or state
-            raise VersionConflict(latest.get("state_version", -1), latest)
-        self.db.add_event(
-            game_id,
-            "day2_plan",
-            "system",
-            "committed",
-            {"tags": plan["tags"], "status": plan["status"]},
-            state["state_version"],
-            branch_id=branch_id,
-        )
         return response
 
     # ---------------- 对外：读取 ----------------
@@ -895,14 +842,6 @@ class Engine:
         state["scene"] = new_scene
         state["return_scene"] = None
         if day_changed:
-            # 第二天的开场旁白留到下一天的第一回合展示，不能和第一天的告别挤在同一屏。
-            state["pending_day_opening"] = "第二天放学后，教室里只剩下你们两个。"
-            if int(state.get("day", 1)) == 2:
-                state.setdefault("day2_plan", {
-                    "text": "", "tags": [], "status": "none", "opening": "",
-                })
-                if state["day2_plan"].get("status") != "consumed":
-                    state["day2_plan"]["status"] = "pending"
             if scene == "school_gate":
                 return True, "她把书包带整理好，朝你摆了摆手：「明天放学后见。」"
             if scene == "shop":
@@ -912,20 +851,11 @@ class Engine:
             return True, "放学铃响过，你们收好书包，一前一后下了楼。校门口的路灯刚亮。"
         if day == 2 and scene == "classroom" and new_scene == "school_gate":
             return True, "第二天傍晚，你们收好书包下楼。校门口的路灯一盏一盏亮起来。"
-        if scene == "classroom" and new_day == 2:
-            return True, "第二天放学后，教室里只剩下你们两个。"
-        if scene == "school_gate" and new_scene == "classroom":
-            return True, "第二天放学后，教室里只剩下你们两个。"
         return True, "你们回到校门口，风把白天的热气吹散了。"
-        if day == 1 and scene == "classroom" and new_scene == "school_gate":
-            return True, "放学铃响过，你们收好书包，一前一后下了楼。校门口的路灯刚亮。"
-        if day == 2 and scene == "classroom" and new_scene == "school_gate":
-            return True, "第二天傍晚，你们收好书包下楼。校门口的路灯一盏一盏亮起来。"
-        if scene == "classroom" and new_day == 2:
-            return True, "第二天放学后，教室里只剩下你们两个。"
-        if scene == "school_gate" and new_scene == "classroom":
-            return True, "第二天放学后，教室里只剩下你们两个。"
-        return True, "你们回到校门口，风把白天的热气吹散了。"
+
+    @staticmethod
+    def _scene_opening(state: dict[str, Any], before_day: int) -> str:
+        return DAY_TWO_OPENING if before_day == 1 and state["day"] == 2 and state["scene"] == "classroom" else ""
 
     def _maybe_auto_advance(self, state: dict[str, Any], analysis: Any) -> tuple[bool, str]:
         """保证第一天校门口、第二天教室、第二天校门口在预算内自然出现。"""

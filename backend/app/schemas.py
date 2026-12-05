@@ -109,17 +109,6 @@ class AdvanceRequest(BaseModel):
     intent: Literal["continue", "leave_classroom"] = "continue"
 
 
-class DayPlanRequest(BaseModel):
-    text: str = Field(default="", max_length=200)
-    request_id: str = Field(min_length=8, max_length=64)
-    expected_state_version: int | None = None
-
-    @field_validator("text")
-    @classmethod
-    def _strip_plan(cls, v: str) -> str:
-        return v.strip()
-
-
 class InteractResponse(BaseModel):
     game_id: str
     request_id: str
@@ -128,6 +117,7 @@ class InteractResponse(BaseModel):
     dialogue: str = ""
     emotion: str = "guarded"
     narration: list[str] = Field(default_factory=list)
+    scene_opening: str = ""
     presentation: Presentation = Field(default_factory=Presentation)
     committed_changes: list[Change] = Field(default_factory=list)
     active_event_id: str | None = None
@@ -146,6 +136,7 @@ class AdvanceResponse(BaseModel):
     request_id: str
     state_version: int
     narration: list[str] = Field(default_factory=list)
+    scene_opening: str = ""
     presentation: Presentation = Field(default_factory=Presentation)
     active_event_id: str | None = None
     can_advance: bool = True

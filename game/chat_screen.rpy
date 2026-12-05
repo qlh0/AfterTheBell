@@ -139,25 +139,26 @@ screen chat_ui():
                                         action [Function(atb_mark_suggestion_used, sug["text"]),
                                                 Function(atb_fill_suggestion, sug["text"])]
 
-                        hbox:
-                            spacing 8
-                            text "你：" size 19 color "#7f9dcb" yalign 0.5
-                            frame:
-                                background Solid("#151d2b")
-                                padding (12, 5)
-                                xsize 1040
-                                input:
-                                    id "chat_input"
-                                    value VariableInputValue("input_text")
-                                    length 200
-                                    size 19
-                                    color "#eef2f8"
-                                    caret Solid("#f2c9a2", xsize=2)
-                                    xsize 1000
-                            textbutton "发送":
-                                style "chat_button"
-                                action If(store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
-                                sensitive store.input_text.strip() != ""
+                        if not store.pending_day_break:
+                            hbox:
+                                spacing 8
+                                text "你：" size 19 color "#7f9dcb" yalign 0.5
+                                frame:
+                                    background Solid("#151d2b")
+                                    padding (12, 5)
+                                    xsize 1040
+                                    input:
+                                        id "chat_input"
+                                        value VariableInputValue("input_text")
+                                        length 200
+                                        size 19
+                                        color "#eef2f8"
+                                        caret Solid("#f2c9a2", xsize=2)
+                                        xsize 1000
+                                textbutton "发送":
+                                    style "chat_button"
+                                    action If(store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
+                                    sensitive not store.pending_day_break and store.input_text.strip() != ""
 
                 ## 底部动作条：推进时间 / 结束本局（或旁白页的继续）
                 hbox:
@@ -169,6 +170,8 @@ screen chat_ui():
                             action SetVariable("panel_mode", "dialogue")
                         null width 6
                         text "点「继续」进入对话" size 12 color "#6f7d94" yalign 0.6
+                    elif store.pending_day_break:
+                        textbutton "继续" style "chat_button" action Return(("day_transition", None))
                     else:
                         textbutton "推进时间" style "chat_button" action Return(("advance", None))
                         textbutton "结束本局" style "chat_button" action Return(("quit", None))
@@ -183,7 +186,7 @@ screen chat_ui():
             yoffset 14
             action SetVariable("log_expanded", True)
 
-    key "K_RETURN" action If(not store.log_expanded and store.panel_mode == "dialogue" and store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
+    key "K_RETURN" action If(not store.log_expanded and not store.pending_day_break and store.panel_mode == "dialogue" and store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
 
 
 transform day_break_line1:
@@ -223,49 +226,6 @@ screen day_break(day_label):
         timer 2.8 action Function(atb_screenshot, "day_break_2")
         timer 4.7 action Function(atb_screenshot, "day_break_3")
     timer 6.2 action Return()
-
-
-screen day_plan():
-    modal True
-    zorder 280
-    add Solid("#05070be6")
-    default plan_text = "明天想约她去图书馆，一起复习数学。" if store.selfcheck_mode else ""
-
-    if store.selfcheck_mode:
-        timer 0.2 action Function(atb_screenshot, "day_plan")
-        timer 0.4 action Return("明天想约她去图书馆，一起复习数学。")
-
-    frame:
-        background Solid("#0c1119f2")
-        xalign 0.5
-        yalign 0.5
-        xsize 760
-        padding (40, 32)
-
-        vbox:
-            xalign 0.5
-            spacing 12
-            text "第二天" size 22 color "#8fa0b8" xalign 0.5
-            text "放学后，你打算做什么？" size 30 color "#f2c9a2" xalign 0.5
-            text "写一句，或者直接选一个方向。她不会自动知道你的计划。" size 15 color "#a8b4c8" xalign 0.5 text_align 0.5
-            null height 4
-            input value ScreenVariableInputValue("plan_text") length 140 xalign 0.5 xsize 620 text_align 0.5
-            hbox:
-                xalign 0.5
-                spacing 10
-                textbutton "去图书馆把题讲清楚" style "chip_button" action SetScreenVariable("plan_text", "明天想约她去图书馆，把不会的题问清楚。")
-                textbutton "找她把话说开" style "chip_button" action SetScreenVariable("plan_text", "明天想找个机会，把昨天没说完的话说清楚。")
-            hbox:
-                xalign 0.5
-                spacing 10
-                textbutton "一起去小卖部" style "chip_button" action SetScreenVariable("plan_text", "明天想和她一起去小卖部，轻松一点。")
-                textbutton "顺其自然" style "chip_button" action SetScreenVariable("plan_text", "顺其自然。")
-            null height 4
-            hbox:
-                xalign 0.5
-                spacing 20
-                textbutton "确定" style "chat_button" action Return(plan_text.strip() or "顺其自然。")
-                textbutton "跳过，顺其自然" style "chat_button" action Return("顺其自然。")
 
 
 screen thinking_overlay():

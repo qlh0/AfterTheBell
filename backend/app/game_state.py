@@ -82,13 +82,6 @@ def default_state(game_id: str, goals: list[str], budget: int = 12) -> dict[str,
         "scene": "classroom",
         "day": 1,
         "return_scene": None,
-        "pending_day_opening": None,
-        "day2_plan": {
-            "text": "",
-            "tags": [],
-            "status": "none",  # none | pending | consumed
-            "opening": "",
-        },
         "time_slot": "after_school",
         "turn_index": 0,
         "meaningful_turns": 0,
@@ -243,7 +236,11 @@ def dump_state(state: dict[str, Any]) -> str:
 
 
 def load_state(raw: str) -> dict[str, Any]:
-    return json.loads(raw)
+    state = json.loads(raw)
+    state.pop("day2_plan", None)
+    if state.pop("pending_day_opening", None) and state.get("day") == 2 and state.get("scene") == "classroom":
+        state["legacy_scene_opening"] = True
+    return state
 
 
 def validate_state(state: dict[str, Any]) -> None:
