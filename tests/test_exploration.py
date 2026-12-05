@@ -132,7 +132,7 @@ def test_exploration_and_teacher_share_hard_cap_and_record(engine, db, monkeypat
         if result["ending"]:
             break
     assert seen == {(1, "classroom"), (1, "school_gate"), (2, "classroom"), (2, "school_gate")}
-    assert result["ending"]["id"] in {"friendship", "missed"}
+    assert result["ending"]["id"] in {"friends", "missed"}
     assert result["turn"]["index"] == state["budget"]["hard_end_at"]
     assert not result["presentation"]["teacher_active"]
     with pytest.raises(EndingCommitted):
@@ -183,3 +183,51 @@ def test_teacher_model_timeout_and_unsafe_output_have_local_fallback(engine, db,
     reply = step(engine, game_id, "分班怎么安排？", "teacher")
     assert "笔记本" not in reply["dialogue"] and "申请意向" in reply["dialogue"]
     assert db.llm_metrics(game_id)["failures"] == 1
+
+
+def test_actual_clue_and_teacher_exchange_stay_out_of_xuzhi_model(engine, db, monkeypatch):
+    from app.agents import llm_character
+
+    game_id = engine.start()["game_id"]
+    step(engine, game_id, "读笔记本")
+    step(engine, game_id, "找老师")
+    step(engine, game_id, "紫藤教室该怎么复习？", "teacher")
+    captured = []
+
+    def respond(messages):
+        captured.append(messages)
+        return {"choices": [{"message": {"content": '{"dialogue":"作业我快写完了，你呢？","emotion":"normal"}'}}]}
+
+    def unexpected_auxiliary(*args, **kwargs):
+        pytest.fail("普通许栀对话不需要额外模型请求")
+
+    monkeypatch.setattr(config, "LLM_MODE", "llm")
+    monkeypatch.setattr(config, "LLM_API_KEY", "fake-key")
+    monkeypatch.setattr(llm_character, "_post", respond)
+    monkeypatch.setattr(director_llm, "auxiliary_json", unexpected_auxiliary)
+    monkeypatch.setattr(director_llm, "choose", lambda *a, **kw: director_llm.DirectorChoice(None))
+    answer = step(engine, game_id, "作业写完了吗？", "xuzhi")
+    assert answer["speaker"] == "xuzhi" and len(captured) == 1
+    prompt = str(captured[0])
+    for secret in ("换班以后，他还会等我一起放学吗", "紫藤教室", "许栀交表前来找我谈过"):
+        assert secret not in prompt
+    assert db.load_state(game_id)["facts"]["notebook_read"]
+
+
+def test_teacher_turns_do_not_contribute_to_active_storylet_evidence(engine, db):
+    game_id = engine.start()["game_id"]
+    engine.advance(game_id, "move_to_gate")
+    state = db.load_state(game_id)
+    state["active_storylet"] = "late_explanation"
+    state["storylet_stage"] = "interacting"
+    state["storylet_started_turn"] = state["turn_index"]
+    db.save_state(state)
+    before = db.load_state(game_id)
+    step(engine, game_id, "找老师")
+    reply = step(engine, game_id, "对不起，我那天说的是陈屿他们班，不是在说你。", "teacher")
+    assert reply["speaker"] == "teacher"
+    current = db.load_state(game_id)
+    assert current["storylet_evidence"] == before["storylet_evidence"]
+    assert not current["facts"]["player_explained_quote"]
+    assert "late_explanation" not in current["resolved_storylets"]
+    assert engine.get_diary(game_id)["count"] == 0
