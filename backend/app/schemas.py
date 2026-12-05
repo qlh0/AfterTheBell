@@ -6,8 +6,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-SCENE_IDS = ("classroom", "school_gate")
-SPRITE_IDS = ("xuzhi_normal", "xuzhi_guarded", "xuzhi_smile")
+from .game_state import EMOTION_TO_SPRITE, SCENES
+
+SCENE_IDS = SCENES
+SPRITE_IDS = frozenset(EMOTION_TO_SPRITE.values()) | {"teacher_gojo", "xuzhi_sad", "xuzhi_angry"}
+InteractionMode = Literal["dialogue", "xuzhi", "action", "teacher"]
 EMOTIONS = ("guarded", "normal", "relieved", "happy", "hurt", "sad", "annoyed", "soft")
 ENDING_PHASES = ("none", "eligible", "prepared", "committed")
 PLANNING_STATUS = ("not_required", "scheduled", "skipped", "activated", "none")
@@ -16,6 +19,11 @@ PLANNING_STATUS = ("not_required", "scheduled", "skipped", "activated", "none")
 class Presentation(BaseModel):
     scene_id: str = "classroom"
     sprite_id: str = "xuzhi_guarded"
+    day: Literal[1, 2] = 1
+    day_label: str = "第一天"
+    teacher_active: bool = False
+    prop_view: Literal["prop_notebook", "prop_class_form"] | None = None
+    prop_scene: Literal["classroom"] | None = None
     event_title: str | None = None
     event_badge: bool = False
 
@@ -51,6 +59,8 @@ class TurnView(BaseModel):
 
 class PublicState(BaseModel):
     scene: str = "classroom"
+    day: Literal[1, 2] = 1
+    day_label: str = "第一天"
     ending_phase: str = "none"
     ending_id: str | None = None
     turn: TurnView = Field(default_factory=TurnView)
@@ -90,6 +100,7 @@ class StartResponse(BaseModel):
 
 
 class InteractRequest(BaseModel):
+    mode: InteractionMode = "dialogue"
     text: str = Field(min_length=1, max_length=300)
     request_id: str = Field(min_length=8, max_length=64)
     expected_state_version: int | None = None
@@ -141,7 +152,7 @@ class InteractResponse(BaseModel):
     game_id: str
     request_id: str
     state_version: int
-    speaker: str = "xuzhi"
+    speaker: Literal["xuzhi", "teacher", "narrator"] = "xuzhi"
     dialogue: str = ""
     emotion: str = "guarded"
     narration: list[str] = Field(default_factory=list)

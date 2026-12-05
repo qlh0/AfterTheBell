@@ -21,7 +21,12 @@ from .db import Database
 from .rules import diary
 
 RECORD_VERSION = 1
-ROLE_CN = {"player": "你", "xuzhi": "许栀", "narration": "旁白"}
+ACTION_CN = {
+    "discover_notebook": "发现笔记本", "read_notebook": "阅读笔记本",
+    "read_class_form": "查看分班意向表", "talk_to_teacher": "向班主任询问分班",
+    "give_space": "给许栀留出空间",
+}
+ROLE_CN = {"player": "你", "xuzhi": "许栀", "teacher": "老师", "narration": "旁白"}
 
 
 def _parse_time(value: str) -> datetime | None:
@@ -120,10 +125,18 @@ def build_record(
             "resolved": resolved,
             "abandoned": abandoned,
         },
+        "discoveries": [
+            {"action": e["event_id"], "scene": e["payload"]["scene"], "state_version": e["state_version"]}
+            for e in events if e["kind"] == "exploration" and "scene" in e["payload"]
+        ],
         "diary": diary.entries(state),
         "llm": stats,
         "transcript": [
-            {"turn": t["turn_index"], "role": t["role"], "text": t["text"]}
+            {
+                "turn": t["turn_index"], "state_version": t["state_version"],
+                "role": t["role"], "text": t["text"],
+                "mode": t["meta"].get("mode"), "action": t["meta"].get("action"),
+            }
             for t in turns
         ],
     }
@@ -165,6 +178,10 @@ def to_markdown(record: dict[str, Any]) -> str:
         for item in abandoned:
             lines.append(f"- `{item['event_id']}`（{item.get('reason') or '—'}）")
 
+    if record.get("discoveries"):
+        lines += ["", "## 探索中取得的线索", ""]
+        for item in record["discoveries"]:
+            lines.append(f"- {ACTION_CN.get(item['action'], item['action'])}")
     diary = record.get("diary") or []
     lines += ["", "## 许栀的便签本", ""]
     if diary:
@@ -185,6 +202,8 @@ def to_markdown(record: dict[str, Any]) -> str:
         if item["role"] == "narration":
             lines.append(f"> {item['text']}")
         else:
+            if item["role"] == "player" and item.get("mode") in ("action", "teacher"):
+                role = "你的行动" if item["mode"] == "action" else "你对老师"
             lines.append(f"**{role}**：{item['text']}")
         lines.append("")
     lines += [

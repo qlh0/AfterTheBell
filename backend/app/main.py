@@ -23,7 +23,7 @@ from .engine import (
     GameNotFound,
     VersionConflict,
 )
-from .schemas import AdvanceRequest, DiaryResponse, InteractRequest, StartRequest
+from .schemas import AdvanceRequest, DiaryResponse, InteractRequest, InteractResponse, StartRequest
 
 API_VERSION = "0.3.2"
 
@@ -72,14 +72,17 @@ def create_app(db: Database | None = None) -> FastAPI:
         return engine.start()
 
     @app.get("/game/{game_id}/state")
-    def get_state(game_id: str, include_internal: bool = Query(False, description="仅调试用")):
-        return engine.get_state(game_id, include_internal=include_internal)
+    def get_state(
+        game_id: str, include_internal: bool = Query(False, description="仅调试用"), include_history: bool = False,
+    ):
+        return engine.get_state(game_id, include_internal=include_internal, include_history=include_history)
 
-    @app.post("/game/{game_id}/interact")
+    @app.post("/game/{game_id}/interact", response_model=InteractResponse)
     def interact(game_id: str, body: InteractRequest):
         return engine.interact(
             game_id=game_id,
             text=body.text,
+            mode=body.mode,
             request_id=body.request_id,
             expected_state_version=body.expected_state_version,
         )

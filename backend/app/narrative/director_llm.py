@@ -152,7 +152,7 @@ def build_messages(
     ]
 
 
-def _post(messages: list[dict[str, str]]) -> dict[str, Any]:
+def _post(messages: list[dict[str, str]], *, timeout: float | None = None) -> dict[str, Any]:
     payload = {
         "model": config.LLM_MODEL,
         "messages": messages,
@@ -164,7 +164,7 @@ def _post(messages: list[dict[str, str]]) -> dict[str, Any]:
         "Authorization": "Bearer " + config.LLM_API_KEY,
         "Content-Type": "application/json",
     }
-    with httpx.Client(timeout=config.LLM_TIMEOUT_SECONDS) as client:
+    with httpx.Client(timeout=config.LLM_TIMEOUT_SECONDS if timeout is None else timeout) as client:
         resp = client.post(config.LLM_BASE_URL.rstrip("/") + "/chat/completions",
                            headers=headers, json=payload)
         resp.raise_for_status()
@@ -281,3 +281,36 @@ def choose(
     fallback.model = config.LLM_MODEL
     fallback.latency_ms = int((time.monotonic() - started) * 1000)
     return fallback
+
+
+def auxiliary_json(instructions: str, data: dict[str, Any], *, timeout: float, report) -> dict[str, Any]:
+    """Use the director's JSON transport for bounded auxiliary calls."""
+    if not config.llm_configured():
+        return {}
+    messages = [
+        {"role": "system", "content": instructions},
+        {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+    ]
+    for _ in range(1 + max(0, config.LLM_MAX_RETRIES)):
+        started = time.monotonic()
+        usage = {}
+        error = ""
+        parsed = None
+        try:
+            response = _post(messages, timeout=min(config.LLM_TIMEOUT_SECONDS, timeout))
+            usage = response.get("usage") or {}
+            raw = response["choices"][0]["message"]["content"]
+            parsed = _extract_json(raw) if isinstance(raw, str) else None
+            if not isinstance(parsed, dict):
+                error = "invalid_json"
+        except (httpx.HTTPError, AttributeError, KeyError, IndexError, TypeError, ValueError) as exc:
+            error = type(exc).__name__
+        report(
+            latency_ms=int((time.monotonic() - started) * 1000),
+            prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+            completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+            ok=not error, error=error,
+        )
+        if not error:
+            return parsed
+    return {}

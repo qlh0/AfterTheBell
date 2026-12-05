@@ -72,6 +72,29 @@
         "绝不转述许栀的内心，只提供自己视角的有限信息。"
       ]
     },
+    "teacher": {
+      "id": "teacher",
+      "display_name": "老师",
+      "role": "高中班主任",
+      "persona": "耐心、实在，关心学生的成长和学业，也尊重每个学生自己的决定",
+      "voice": "先接住学生的问题，给一两句具体的建议，避免说教",
+      "personal_goal": "帮助班上同学找到适合的学习方式",
+      "knows": [
+        "许栀亲自找你聊过，觉得理科重点班的课程更适合她，也担心见原班同学的机会变少",
+        "她填的是意向，录取未定"
+      ],
+      "cannot_be_forced_into": [
+        "替许栀决定分班",
+        "声称知道她的私人笔记或恋爱想法"
+      ],
+      "available_scenes": [
+        "classroom",
+        "school_gate"
+      ],
+      "available_time_slots": [
+        "after_school"
+      ]
+    },
     "player": {
       "id": "player",
       "display_name": "你",

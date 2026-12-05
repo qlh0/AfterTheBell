@@ -325,6 +325,15 @@ class Database:
             ).fetchone()
         return gs.load_state(row["state_json"]) if row else None
 
+    def latest_branch_snapshot(self, game_id: str, branch_id: str) -> dict[str, Any] | None:
+        with self.read() as conn:
+            row = conn.execute(
+                "SELECT state_json FROM state_snapshots WHERE game_id=? AND branch_id=?"
+                " ORDER BY version DESC LIMIT 1",
+                (game_id, branch_id),
+            ).fetchone()
+        return gs.load_state(row["state_json"]) if row else None
+
     def copy_branch_context(
         self,
         game_id: str,
