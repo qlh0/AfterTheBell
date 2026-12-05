@@ -73,8 +73,8 @@ EMOTION_TO_SPRITE = {
     "shy": "xuzhi_shy",
     "surprised": "xuzhi_surprised",
     "hurt": "xuzhi_guarded",
-    "sad": "xuzhi_guarded",
-    "annoyed": "xuzhi_guarded",
+    "sad": "xuzhi_sad",
+    "annoyed": "xuzhi_angry",
 }
 
 

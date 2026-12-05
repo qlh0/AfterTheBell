@@ -7,6 +7,18 @@ init -10 python:
     import uuid
 
     ATB_API_BASE = os.environ.get("ATB_API_URL", "http://127.0.0.1:8756")
+    ATB_SCENES = ("classroom", "school_gate", "corridor", "library", "shop")
+    ATB_SPRITES = (
+        "xuzhi_normal", "xuzhi_guarded", "xuzhi_smile", "xuzhi_shy", "xuzhi_surprised",
+        "xuzhi_angry", "xuzhi_sad", "teacher_gojo",
+    )
+    ATB_PROPS = ("prop_notebook", "prop_class_form")
+
+    def atb_literal(value):
+        return (value or "").replace("{", "{{").replace("[", "[[")
+
+    def atb_image_valid(image_id, allowed):
+        return image_id in allowed and renpy.loadable("images/%s.png" % image_id)
 
     def atb_new_request_id():
         return "req_" + uuid.uuid4().hex[:12]
@@ -20,6 +32,9 @@ init -10 python:
             else:
                 data = renpy.fetch(url, method="POST", json=payload, timeout=timeout, result="json")
         except Exception as e:
+            code = getattr(e, "status_code", None)
+            if code in (404, 409, 422):
+                return None, "%s: %s" % (code, e)
             return None, str(e)
         if isinstance(data, dict) and data.get("error"):
             return None, str(data.get("detail") or data["error"])
@@ -37,11 +52,25 @@ init -10 python:
         return True
 
     def atb_commit_presentation(presentation):
-        store.scene_id = presentation.get("scene_id", "classroom")
+        scene = presentation.get("scene_id")
+        store.scene_id = scene if scene in ATB_SCENES else "classroom"
         store.day = int(presentation.get("day", 1) or 1)
         store.day_label = presentation.get("day_label", "第一天")
-        store.sprite_id = presentation.get("sprite_id", "xuzhi_guarded")
+        sprite = presentation.get("sprite_id")
+        store.sprite_id = sprite if atb_image_valid(sprite, ATB_SPRITES) else "xuzhi_guarded"
         store.current_event_title = presentation.get("event_title")
+        store.teacher_active = bool(presentation.get("teacher_active"))
+        if store.input_mode == "teacher" and not store.teacher_active:
+            store.input_mode = "xuzhi"
+        prop = presentation.get("prop_view")
+        prop_scene = presentation.get("prop_scene")
+        if atb_image_valid(prop, ATB_PROPS) and prop_scene in ATB_SCENES:
+            store.prop_view = prop
+            store.prop_scene = prop_scene
+            store.prop_caption = presentation.get("prop_caption") or ""
+        else:
+            store.prop_view = store.prop_scene = None
+            store.prop_caption = ""
 
     def atb_apply_presentation(presentation, initial=False):
         new_day = int(presentation.get("day", 1) or 1)
@@ -64,7 +93,7 @@ init -10 python:
             changed = True
         sprite = store.sprite_id.replace("xuzhi_", "xuzhi ")
         if store.displayed_sprite != store.sprite_id:
-            renpy.show(sprite, at_list=[sprite_pos])
+            renpy.show(sprite, tag="atb_character", at_list=[sprite_pos])
             store.displayed_sprite = store.sprite_id
             changed = True
         if changed and transition:
@@ -75,10 +104,11 @@ init -10 python:
         if len(store.chat_log) > 80:
             store.chat_log = store.chat_log[-80:]
 
-    def atb_set_turn(narration, dialogue):
+    def atb_set_turn(narration, dialogue, speaker="xuzhi"):
         """底部面板分页：有旁白先只显示旁白，点「继续」才进入对话页。"""
         store.current_narration = list(narration or [])
         store.current_dialogue = dialogue or ""
+        store.current_speaker = speaker if speaker in ("xuzhi", "teacher", "narrator") else "xuzhi"
         store.panel_mode = "narration" if store.current_narration else "dialogue"
 
     def atb_visible_suggestions():
@@ -122,10 +152,21 @@ init -10 python:
     def atb_start():
         store.chat_log = []
         store.used_suggestions = []
+        store.pending_request = None
+        store.diary_entries = []
+        store.diary_count = 0
+        store.diary_notice = ""
+        store.input_mode = "xuzhi"
+        store.teacher_active = False
+        store.prop_view = store.prop_scene = None
+        store.prop_pending = False
+        store.pending_day_break = store.pending_day_presentation = None
+        store.pending_scene_opening = ""
         data, err = atb_http("/game/start", {}, timeout=15)
         if err:
             return err
         store.game_id = data["game_id"]
+        store.branch_id = "main"
         store.state_version = data["state_version"]
         store.turn_index = (data.get("state") or {}).get("turn", {}).get("index", 0)
         store.ending_data = None
@@ -142,99 +183,166 @@ init -10 python:
         store.turn_index = data["turn"]["index"]
         for line in data.get("narration", []):
             atb_append("narrator", line)
-        if data.get("dialogue"):
-            atb_append("xuzhi", data["dialogue"])
+        speaker = data.get("speaker", "xuzhi")
         opening = data.get("scene_opening") or ""
+        if data.get("dialogue"):
+            if opening and store.chat_log and store.chat_log[-1]["text"] == opening:
+                store.chat_log.pop()
+            atb_append(speaker, data["dialogue"])
+            if opening:
+                atb_append("narrator", opening)
         store.pending_scene_opening = opening
-        atb_set_turn([line for line in data.get("narration", []) if line != opening], data.get("dialogue", ""))
+        atb_set_turn([line for line in data.get("narration", []) if line != opening], data.get("dialogue", ""), speaker)
         atb_apply_presentation(data["presentation"])
+        if speaker == "teacher" and store.teacher_active:
+            store.input_mode = "teacher"
+        elif store.input_mode == "action":
+            store.input_mode = "teacher" if store.teacher_active else "xuzhi"
+        store.prop_pending = bool(store.prop_view)
         store.suggestions = data.get("suggestions", []) or []
-        if data.get("ending"):
-            store.ending_data = data["ending"]
+        diary = data.get("diary") or {}
+        store.diary_count = diary.get("count", store.diary_count)
+        store.diary_notice = diary.get("banner", "")
+        store.ending_data = data.get("ending")
+        renpy.block_rollback()
 
-    def atb_send(text):
-        text = (text or "").strip()
-        if not text:
-            return "empty_text"
-        atb_mark_suggestion_used(text)
-        atb_append("player", text)
-        payload = {
-            "text": text,
-            "request_id": atb_new_request_id(),
-            "expected_state_version": store.state_version,
-        }
+    def atb_select_input(mode):
+        if store.pending_request or (mode == "teacher" and not store.teacher_active):
+            return
+        store.input_mode = mode
+        store.input_caret_end = True
+
+    def atb_retry():
+        pending = store.pending_request
+        if not pending:
+            return None
+        endpoint, payload = pending
         renpy.show_screen("thinking_overlay")
         renpy.pause(0.05, hard=True)
-        data, err = atb_http("/game/%s/interact" % store.game_id, payload, timeout=60)
-        renpy.hide_screen("thinking_overlay")
+        try:
+            data, err = atb_http("/game/%s/%s" % (store.game_id, endpoint), payload, timeout=60)
+        finally:
+            renpy.hide_screen("thinking_overlay")
         if err:
+            if err.startswith(("404:", "409:", "422:")):
+                store.pending_request = None
             return err
+        store.pending_request = None
+        text = payload.get("text")
+        if text:
+            mode = payload["mode"]
+            if mode == "xuzhi":
+                atb_mark_suggestion_used(text)
+            atb_append("action" if mode == "action" else "player", text)
+        store.input_text = ""
         atb_consume(data)
         return None
 
+    def atb_send(text, mode=None):
+        text = (text or "").strip()
+        if not text:
+            return "empty_text"
+        if store.pending_request:
+            return "请先重试上一项操作。"
+        store.pending_request = ("interact", {
+            "text": text,
+            "mode": mode or store.input_mode,
+            "request_id": atb_new_request_id(),
+            "expected_state_version": store.state_version,
+        })
+        return atb_retry()
+
     def atb_advance():
-        payload = {
+        if store.pending_request:
+            return "请先重试上一项操作。"
+        store.pending_request = ("advance", {
             "request_id": atb_new_request_id(),
             "expected_state_version": store.state_version,
             "intent": "continue",
-        }
-        renpy.show_screen("thinking_overlay")
-        renpy.pause(0.05, hard=True)
-        data, err = atb_http("/game/%s/advance" % store.game_id, payload, timeout=45)
-        renpy.hide_screen("thinking_overlay")
+        })
+        return atb_retry()
+
+    def atb_refresh_diary():
+        store.diary_entries = []
+        data, err = atb_http("/game/%s/diary" % store.game_id, timeout=10)
         if err:
             return err
-        store.state_version = data["state_version"]
-        store.turn_index = data["turn"]["index"]
-        for line in data.get("narration", []):
-            atb_append("narrator", line)
-        opening = data.get("scene_opening") or ""
-        store.pending_scene_opening = opening
-        atb_set_turn([line for line in data.get("narration", []) if line != opening], data.get("dialogue", ""))
-        atb_apply_presentation(data["presentation"])
-        store.suggestions = data.get("suggestions", []) or []
+        if data.get("branch_id") != store.branch_id:
+            return "时间线已变化，请同步后再打开便签本。"
+        store.diary_entries = data.get("entries", [])
+        store.diary_count = data.get("count", len(store.diary_entries))
+        store.diary_notice = ""
         return None
+
+    def atb_apply_authority(data):
+        store.state_version = data["state_version"]
+        store.branch_id = data.get("branch_id", "main")
+        state = data.get("state") or {}
+        store.turn_index = state.get("turn", {}).get("index", 0)
+        store.pending_day_break = store.pending_day_presentation = None
+        store.pending_scene_opening = ""
+        store.pending_request = None
+        store.input_text = ""
+        store.input_mode = "xuzhi"
+        store.suggestions = data.get("suggestions", [])
+        store.used_suggestions = []
+        store.diary_count = data.get("diary_count", 0)
+        store.diary_entries = []
+        store.diary_notice = ""
+        store.ending_data = data.get("ending")
+        history = data.get("history", [])
+        store.chat_log = []
+        store.log_expanded = False
+        for row in history:
+            role = row["role"]
+            who = "narrator" if role == "narration" else role
+            if role == "player" and row.get("mode") == "action":
+                who = "action"
+            atb_append(who, row["text"])
+        latest = store.chat_log[-1] if store.chat_log else None
+        if latest and latest["who"] in ("xuzhi", "teacher"):
+            atb_set_turn([], latest["text"], latest["who"])
+        else:
+            atb_set_turn([latest["text"]] if latest else [], "", "narrator")
+        atb_commit_presentation(data["presentation"])
+        if store.teacher_active:
+            store.input_mode = "teacher"
+        store.prop_pending = bool(store.prop_view)
+        store.displayed_scene = store.displayed_sprite = None
+        renpy.block_rollback()
 
     def atb_sync():
-        data, err = atb_http("/game/%s/state" % store.game_id, timeout=10)
-        if err:
-            return err
-        store.state_version = data.get("state_version", store.state_version)
-        turn = (data.get("state") or {}).get("turn") or {}
-        store.turn_index = turn.get("index", store.turn_index)
-        return None
+        data, err = atb_http("/game/%s/state?include_history=true" % store.game_id, timeout=10)
+        if err is None:
+            atb_apply_authority(data)
+        return err
 
     def atb_log_error(err):
-        if "409" in str(err) or "conflict" in str(err).lower():
-            atb_sync()
-            atb_append("narrator", "（状态已同步，刚才那句话没有送达，再说一次吧。）")
-        elif "404" in str(err):
-            atb_append("narrator", "（找不到这一局的存档，请重新开始。）")
+        if err.startswith("409:"):
+            sync_error = atb_sync()
+            renpy.notify("时间线已同步，请确认后再操作。" if sync_error is None else "同步失败，请稍后再试。")
+        elif err.startswith("404:"):
+            renpy.notify("找不到这一局的存档，请重新开始。")
+        elif store.pending_request:
+            renpy.notify("暂时无法确认结果，请重试上一步。")
         else:
-            atb_append("narrator", "（消息没有送达：%s）" % err)
+            renpy.notify("操作失败：%s" % err)
 
     def atb_after_load():
-        """读档：以服务端快照为准，必要时把服务器回退到存档点。"""
         if not store.game_id:
             return "no_game"
-        data, err = atb_http("/game/%s/state" % store.game_id, timeout=10)
+        data, err = atb_http("/game/%s/state?include_history=true" % store.game_id, timeout=10)
         if err:
             store.backend_ok = False
             store.backend_error = err
-            return "offline"
-        remote = int(data.get("state_version", 0))
-        if remote == int(store.state_version):
-            pass
-        elif remote > int(store.state_version):
-            res, err2 = atb_http("/game/%s/restore/%d" % (store.game_id, int(store.state_version)), {}, timeout=20)
-            if err2:
-                return err2
-            store.state_version = res["state_version"]
-        else:
-            store.state_version = remote
-        store.displayed_scene = None
-        store.displayed_sprite = None
-        atb_render_scene(transition=False)
+            return "no_game" if err.startswith("404:") else "offline"
+        remote = int(data["state_version"])
+        if remote > int(store.state_version):
+            data, err = atb_http("/game/%s/restore/%d" % (store.game_id, int(store.state_version)), {}, timeout=20)
+            if err:
+                store.backend_error = err
+                return "no_game" if err.startswith("404:") else "offline"
+        atb_apply_authority(data)
         return None
 
     def atb_screenshot(name):

@@ -19,6 +19,8 @@ PROPS = {"read_notebook": "prop_notebook", "read_class_form": "prop_class_form"}
 NOTEBOOK = "「我想试试理科重点班，那里的课程正是我想学的。可是换班以后，他还会等我一起放学吗？」"
 FORM = "分班意向表｜姓名：许栀｜意向：申请理科重点班｜状态：意向登记，尚未确认。"
 
+PROP_CAPTIONS = {"prop_notebook": NOTEBOOK, "prop_class_form": FORM}
+
 
 @dataclass
 class Effect:

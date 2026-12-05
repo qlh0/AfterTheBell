@@ -15,6 +15,9 @@ image xuzhi guarded = "images/xuzhi_guarded.png"
 image xuzhi smile = "images/xuzhi_smile.png"
 image xuzhi shy = "images/xuzhi_shy.png"
 image xuzhi surprised = "images/xuzhi_surprised.png"
+image xuzhi angry = "images/xuzhi_angry.png"
+image xuzhi sad = "images/xuzhi_sad.png"
+image teacher_gojo = "images/teacher_gojo.png"
 
 transform sprite_pos:
     xalign 0.5
@@ -25,6 +28,18 @@ transform sprite_pos:
 default persistent.endings_seen = {}
 
 default game_id = None
+default branch_id = "main"
+default teacher_active = False
+default input_mode = "xuzhi"
+default current_speaker = "xuzhi"
+default prop_view = None
+default prop_caption = ""
+default prop_scene = None
+default prop_pending = False
+default diary_entries = []
+default diary_count = 0
+default diary_notice = ""
+default pending_request = None
 default state_version = 0
 default turn_index = 0
 default scene_id = "classroom"
@@ -129,9 +144,85 @@ label selfcheck:
             selfcheck_ending_id = _eid
             _ending_res = renpy.call_screen("ending_view", _all_endings[_eid])
             atb_selfcheck_note("ending_%s_ok res=%r" % (_eid, _ending_res))
+    call selfcheck_integration
     $ selfcheck_mode = False
     $ atb_selfcheck_note("done")
     $ renpy.quit()
+
+
+label selfcheck_integration:
+    python:
+        assert atb_start() is None, "integrated start"
+        _real_http = atb_http
+
+        def _lose_reply(path, payload=None, timeout=45):
+            reply, error = _real_http(path, payload, timeout)
+            assert error is None
+            return None, "selfcheck lost reply"
+
+        try:
+            atb_http = _lose_reply
+            assert atb_send("搜一搜教室的抽屉", "action") == "selfcheck lost reply"
+            assert pending_request and turn_index == 0
+        finally:
+            atb_http = _real_http
+        assert atb_retry() is None and turn_index == 1 and not pending_request
+        assert sum(row["who"] == "action" for row in chat_log) == 1
+        atb_selfcheck_note("integration_retry_ok")
+        assert atb_send("翻开笔记本", "action") is None
+        assert prop_view == "prop_notebook" and prop_scene == "classroom"
+        _saved_version = state_version
+    call screen prop_detail(prop_view, prop_scene, prop_caption)
+    $ prop_pending = False
+    $ prop_view = prop_scene = None
+    $ atb_selfcheck_note("integration_prop_ok")
+    python:
+        assert atb_send("找老师", "action") is None
+        assert current_speaker == "teacher" and teacher_active and input_mode == "teacher"
+        assert atb_send("数学成绩怎么提高？") is None and current_speaker == "teacher"
+        assert diary_count == 0
+        atb_render_scene(transition=False)
+        panel_mode = "dialogue"
+        selfcheck_shot_name = "teacher"
+    call screen chat_ui
+    $ atb_selfcheck_note("integration_teacher_ok")
+    python:
+        atb_select_input("xuzhi")
+        assert atb_send("我答应你周五在梧桐树下等你。") is None
+        assert current_speaker == "xuzhi" and not teacher_active
+        atb_render_scene(transition=False)
+        assert diary_count == 1 and diary_notice
+        assert atb_refresh_diary() is None and "梧桐树" in diary_entries[0]["quote"]
+    call screen diary_book(diary_entries)
+    python:
+        atb_selfcheck_note("integration_diary_ok")
+        state_version = _saved_version
+        assert atb_after_load() is None and branch_id != "main"
+        assert diary_count == 0 and not diary_entries and not diary_notice
+        assert not teacher_active and prop_view == "prop_notebook"
+        assert all(row["who"] != "teacher" and "梧桐树" not in row["text"] for row in chat_log)
+        prop_pending = False
+        atb_selfcheck_note("integration_restore_ok")
+        assert atb_send("离开教室", "action") is None and scene_id == "school_gate"
+        assert atb_send("离开校门口", "action") is None
+        assert pending_day_break == "第二天" and pending_scene_opening
+    call screen day_break(pending_day_break)
+    python:
+        atb_commit_presentation(pending_day_presentation)
+        pending_day_break = pending_day_presentation = None
+        atb_set_turn([pending_scene_opening], "", "narrator")
+        pending_scene_opening = ""
+        assert day == 2 and scene_id == "classroom"
+        atb_selfcheck_note("integration_day_two_ok")
+        for _ in range(22):
+            if ending_data:
+                break
+            assert atb_send("观察四周", "action") is None
+        assert ending_data and turn_index == 22 and scene_id == "school_gate"
+        selfcheck_ending_id = ending_data["id"]
+    call screen ending_view(ending_data)
+    $ atb_selfcheck_note("integration_ending_ok id=%s turn=%s" % (ending_data["id"], turn_index))
+    return
 
 
 label start:
@@ -171,6 +262,10 @@ label boot_backend:
 
 label chat_loop:
     $ atb_render_scene()
+    if prop_pending and prop_view:
+        call screen prop_detail(prop_view, prop_scene, prop_caption)
+        $ prop_pending = False
+        $ prop_view = prop_scene = None
     $ _res = renpy.call_screen("chat_ui")
 
     if _res is None:
@@ -182,8 +277,13 @@ label chat_loop:
             return
         jump chat_loop
 
-    # 上一轮已经把跨天状态交回来；先让玩家看完，再转场。
-    if pending_day_break:
+    if _res[0] == "diary":
+        $ _diary_err = atb_refresh_diary()
+        call screen diary_book(diary_entries, _diary_err)
+        jump chat_loop
+
+    # 上一轮的告别留在原背景，继续阅读才播放跨天过场。
+    if _res[0] == "day_transition" and pending_day_break:
         $ _day_break_label = pending_day_break
         $ pending_day_break = None
         call screen day_break(_day_break_label)
@@ -199,8 +299,9 @@ label chat_loop:
 
     if _res[0] == "advance":
         $ _err = atb_advance()
+    elif _res[0] == "retry":
+        $ _err = atb_retry()
     else:
-        $ input_text = ""
         $ _err = atb_send(_res[1])
 
     if _err is not None:
@@ -229,12 +330,14 @@ label ending_scene:
 
 label after_load:
     $ _load_status = atb_after_load()
-
     if _load_status == "offline":
         call screen backend_down("读取存档需要后端在线才能继续。")
+        $ renpy.full_restart()
     elif _load_status == "no_game":
-        $ renpy.notify("这个存档里没有对局信息，请重新开始。")
-    elif _load_status:
-        $ renpy.notify("存档与服务器状态已对齐。")
-
-    return
+        $ renpy.notify("这个存档里没有可用的对局，请重新开始。")
+        $ renpy.full_restart()
+    # Re-enter at a stable label even if the saved interaction belonged to an older screen.
+    $ renpy.set_return_stack([])
+    if ending_data is not None:
+        jump ending_scene
+    jump chat_loop

@@ -21,7 +21,7 @@ from .schemas import InteractionMode
 from .content import Content, load_content
 from .db import Database, new_game_id
 from .memory import knowledge, store as memory_store
-from .narrative import director_llm, scheduler
+from .narrative import director_llm, scheduler, visual_director
 from .rules import actions as action_rules
 from .rules import class_talk
 from .rules import goals as goal_rules
@@ -371,6 +371,16 @@ class Engine:
         if state["relationship"]["respect_for_autonomy"] < 35 or state["ending_phase"] == "committed":
             emotion = gs.derive_emotion(state)
         state["npc"]["current_emotion"] = emotion
+        state["npc"]["current_sprite"] = gs.sprite_for(emotion)
+        if speaker == "xuzhi" and visual_director.should_select(
+            event_beat=bool(activation or resolved_id), emotion=emotion,
+        ) and config.llm_configured():
+            state["npc"]["current_sprite"] = visual_director.select_sprite(
+                state["scene"], emotion, reply.dialogue,
+                lambda instructions, data: self._ask_auxiliary(
+                    state, "visual", instructions, data, timeout=2,
+                ),
+            )
         state["state_version"] = base_version + 1
         current_active = self.content.storylets.get(state["active_storylet"])
 
@@ -521,6 +531,7 @@ class Engine:
                             "reason": "finale_reachable"})
 
         state["npc"]["current_emotion"] = gs.derive_emotion(state)
+        state["npc"].pop("current_sprite", None)
         state["state_version"] = base_version + 1
         active = self.content.storylets.get(state["active_storylet"])
         scene_opening = self._scene_opening(state, before_day)
@@ -581,7 +592,7 @@ class Engine:
 
     def _history(self, game_id: str, branch_id: str, max_version: int | None = None) -> list[dict[str, Any]]:
         rows = self.db.recent_turns(game_id, limit=80, branch_id=branch_id, max_version=max_version)
-        return [{key: row[key] for key in ("role", "text", "turn_index")} for row in rows]
+        return [{key: row[key] for key in ("role", "text", "turn_index", "mode")} for row in rows]
 
     def get_diary(self, game_id: str) -> dict[str, Any]:
         state = self.db.load_state(game_id)
@@ -1164,14 +1175,18 @@ class Engine:
 
     def _presentation(self, state: dict[str, Any]) -> dict[str, Any]:
         emotion = state["npc"]["current_emotion"]
+        sprite = state["npc"].get("current_sprite")
+        if sprite not in gs.EMOTION_TO_SPRITE.values():
+            sprite = gs.sprite_for(emotion)
         return {
             "scene_id": state["scene"],
             "day": int(state.get("day", 1)),
             "day_label": gs.DAY_LABELS[int(state.get("day", 1))],
-            "sprite_id": "teacher_gojo" if state.get("teacher_active") else gs.sprite_for(emotion),
+            "sprite_id": "teacher_gojo" if state.get("teacher_active") else sprite,
             "teacher_active": bool(state.get("teacher_active")),
             "prop_view": state.get("prop_view"),
             "prop_scene": state.get("prop_scene"),
+            "prop_caption": exploration.PROP_CAPTIONS.get(state.get("prop_view"), ""),
             "event_title": None,
             "event_badge": False,
         }

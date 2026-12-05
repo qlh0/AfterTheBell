@@ -24,6 +24,7 @@ class Presentation(BaseModel):
     teacher_active: bool = False
     prop_view: Literal["prop_notebook", "prop_class_form"] | None = None
     prop_scene: Literal["classroom"] | None = None
+    prop_caption: str = ""
     event_title: str | None = None
     event_badge: bool = False
 

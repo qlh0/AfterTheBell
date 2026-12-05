@@ -1,0 +1,17 @@
+{
+  "bg_classroom": "放学后的教室。窗边暖光、书桌、空座位。",
+  "bg_school_gate": "傍晚的校门口。路灯亮起，准备分别。",
+  "xuzhi_normal": "许栀，正常平静，日常交谈。",
+  "xuzhi_guarded": "许栀，防备、迟疑、紧张。",
+  "xuzhi_smile": "许栀，开心、放松或温柔微笑。",
+  "xuzhi_sad": "许栀，难过、受伤、低落。",
+  "xuzhi_angry": "许栀，生气、恼火、反感被控制。",
+  "teacher_gojo": "老师，白发、黑眼罩，透明立绘，叠在当前场景。",
+  "prop_notebook": "教室木桌上打开的私人笔记本，适用于翻阅心里话。",
+  "prop_class_form": "教室木桌上的分班意向表，适用于核对填报意向。",
+  "bg_corridor": "教学楼的走廊。",
+  "bg_library": "放学后的图书馆。",
+  "bg_shop": "学校外的小卖部。",
+  "xuzhi_shy": "许栀，有些害羞。",
+  "xuzhi_surprised": "许栀，感到意外。"
+}

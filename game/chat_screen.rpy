@@ -33,12 +33,14 @@ style log_button_text is button_text:
 
 
 screen chat_entry(item):
-    if item["who"] == "narrator":
-        text item["text"] size 19 color "#b3c0d2"
-    elif item["who"] == "xuzhi":
-        text ("{color=#f2c9a2}许栀{/color}  " + item["text"]) size 19 color "#eaeff8"
+    $ who = item["who"]
+    $ shown = atb_literal(item["text"])
+    if who == "narrator":
+        text shown size 19 color "#b3c0d2"
     else:
-        text ("{color=#7f9dcb}你{/color}  " + item["text"]) size 19 color "#eaeff8"
+        $ names = {"xuzhi": "许栀", "teacher": "老师", "action": "你的行动", "player": "你"}
+        $ name = names.get(who, "你")
+        text ("{color=#f2c9a2}" + name + "{/color}  " + shown) size 19 color "#eaeff8"
 
 
 screen chat_ui():
@@ -100,8 +102,10 @@ screen chat_ui():
                         spacing 10
                         if store.panel_mode == "narration":
                             text "旁白" size 20 color "#b3c0d2" bold True
+                        elif store.current_dialogue:
+                            text ("老师" if store.current_speaker == "teacher" else "许栀") size 20 color "#f2c9a2" bold True
                         else:
-                            text "许栀" size 20 color "#f2c9a2" bold True
+                            text "放学后" size 20 color "#b3c0d2" bold True
                         if store.current_event_title:
                             text "- [current_event_title]" size 14 color "#93a1b8" yalign 0.5
                         null width 1
@@ -114,22 +118,23 @@ screen chat_ui():
 
                     if store.panel_mode == "narration":
                         ## 旁白页：只显示旁白，不显示任何对话或输入框
-                        vbox:
-                            spacing 10
-                            for line in store.current_narration:
-                                text line size 21 color "#c7d3e3" xsize 1180
+                        viewport:
+                            ysize 140
+                            mousewheel True
+                            draggable True
+                            vbox:
+                                spacing 10
+                                for line in store.current_narration:
+                                    text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
 
                     else:
                         ## 对话页：只显示她这一句 + 建议回复 + 输入框
                         if store.current_dialogue:
-                            text store.current_dialogue:
+                            text atb_literal(store.current_dialogue):
                                 size 20
                                 color "#eaeff8"
                                 xsize 1180
-                        else:
-                            text "（她没接话，你可以先开口。）" size 17 color "#6f7d94"
-
-                        $ _visible_suggestions = atb_visible_suggestions()
+                        $ _visible_suggestions = atb_visible_suggestions() if store.input_mode == "xuzhi" and not store.pending_request else []
                         if _visible_suggestions:
                             hbox:
                                 spacing 8
@@ -139,14 +144,15 @@ screen chat_ui():
                                         action [Function(atb_mark_suggestion_used, sug["text"]),
                                                 Function(atb_fill_suggestion, sug["text"])]
 
-                        if not store.pending_day_break:
+                        if not store.pending_day_break and not store.pending_request:
                             hbox:
                                 spacing 8
-                                text "你：" size 19 color "#7f9dcb" yalign 0.5
+                                $ input_label = {"xuzhi": "对许栀", "teacher": "对老师", "action": "行动"}[store.input_mode]
+                                text (input_label + "：") size 19 color "#7f9dcb" yalign 0.5
                                 frame:
                                     background Solid("#151d2b")
                                     padding (12, 5)
-                                    xsize 1040
+                                    xsize 978
                                     input:
                                         id "chat_input"
                                         value VariableInputValue("input_text")
@@ -154,7 +160,7 @@ screen chat_ui():
                                         size 19
                                         color "#eef2f8"
                                         caret Solid("#f2c9a2", xsize=2)
-                                        xsize 1000
+                                        xsize 938
                                 textbutton "发送":
                                     style "chat_button"
                                     action If(store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
@@ -172,21 +178,132 @@ screen chat_ui():
                         text "点「继续」进入对话" size 12 color "#6f7d94" yalign 0.6
                     elif store.pending_day_break:
                         textbutton "继续" style "chat_button" action Return(("day_transition", None))
+                    elif store.pending_request:
+                        textbutton "重试上一步" style "chat_button" action Return(("retry", None))
+                        textbutton "结束本局" style "chat_button" action Return(("quit", None))
                     else:
+                        textbutton "和许栀说话":
+                            style "chat_button"
+                            selected store.input_mode == "xuzhi"
+                            action Function(atb_select_input, "xuzhi")
+                        if store.teacher_active:
+                            textbutton "和老师说话":
+                                style "chat_button"
+                                selected store.input_mode == "teacher"
+                                action Function(atb_select_input, "teacher")
+                        textbutton "行动":
+                            style "chat_button"
+                            selected store.input_mode == "action"
+                            action Function(atb_select_input, "action")
                         textbutton "推进时间" style "chat_button" action Return(("advance", None))
                         textbutton "结束本局" style "chat_button" action Return(("quit", None))
-                        null width 6
-                        text "Enter 发送，上面是可参考的说法，点一下填进输入框，可以自己改" size 12 color "#6f7d94" yalign 0.6
+                        if store.input_mode == "action":
+                            text "例如：调查抽屉、找老师" size 15 color "#98aac5" yalign 0.6
 
-        ## ---------------- 右上角：展开聊天记录 ----------------
-        textbutton ("聊天记录 (%d)" % len(store.chat_log)):
-            style "log_button"
+        hbox:
             xalign 1.0
             xoffset -16
             yoffset 14
-            action SetVariable("log_expanded", True)
+            spacing 8
+            textbutton (store.diary_notice or ("便签本 (%d)" % store.diary_count)):
+                style "log_button"
+                action Return(("diary", None))
+            textbutton ("聊天记录 (%d)" % len(store.chat_log)):
+                style "log_button"
+                action SetVariable("log_expanded", True)
 
-    key "K_RETURN" action If(not store.log_expanded and not store.pending_day_break and store.panel_mode == "dialogue" and store.input_text.strip() != "", Return(("send", store.input_text)), NullAction())
+    if not store.log_expanded:
+        if store.panel_mode == "narration":
+            key "K_RETURN" action SetVariable("panel_mode", "dialogue")
+        elif store.pending_day_break:
+            key "K_RETURN" action Return(("day_transition", None))
+        elif not store.pending_request and store.input_text.strip():
+            key "K_RETURN" action Return(("send", store.input_text))
+
+
+style atb_diary_vscrollbar is vscrollbar:
+    unscrollable "hide"
+    base_bar Solid("#2a252a")
+    thumb Solid("#8e7569")
+    xsize 8
+
+screen diary_book(entries, error=None):
+    modal True
+    zorder 260
+    add Solid("#05070bcf")
+    key "game_menu" action Return()
+    if store.selfcheck_mode:
+        timer 0.5 action [Function(atb_screenshot, "diary"), Return()]
+
+    frame:
+        xalign 0.5
+        yalign 0.5
+        xsize 860
+        ysize 580
+        padding (28, 22)
+        background Solid("#171619")
+        vbox:
+            spacing 16
+            hbox:
+                xfill True
+                text "许栀的便签本" color "#f2c9a2" size 29
+                text ("%d 页" % len(entries)) color "#a89a91" size 17 yalign 0.6
+                null width 16
+                textbutton "合上" style "chat_button" action Return()
+            if error:
+                text atb_literal(error) color "#f2c9a2" size 20
+            elif not entries:
+                text "本子里还没有便签。" color "#c7d3e3" size 20
+            else:
+                viewport:
+                    mousewheel True
+                    draggable True
+                    scrollbars "vertical"
+                    style_prefix "atb_diary"
+                    ysize 450
+                    vbox:
+                        spacing 14
+                        for entry in reversed(entries):
+                            frame:
+                                background Solid("#252226")
+                                padding (14, 12)
+                                xfill True
+                                vbox:
+                                    spacing 5
+                                    text ("%s / %s / %s" % (entry["day_label"], entry["scene_label"], entry["label"])) color "#c8ab92" size 16
+                                    text atb_literal("「%s」" % entry["quote"]) color "#f1e9df" size 22 xmaximum 720
+                                    text atb_literal(entry["note"]) color "#b9a9ac" size 18 xmaximum 720
+
+
+screen prop_detail(prop_id, scene_id, caption=""):
+    modal True
+    zorder 250
+    if scene_id in ATB_SCENES:
+        add ("bg " + scene_id)
+    add Solid("#000a")
+    if atb_image_valid(prop_id, ATB_PROPS):
+        add ("images/%s.png" % prop_id):
+            xysize (1120, 630)
+            fit "contain"
+            xalign 0.5
+            yalign 0.5
+    if caption:
+        frame:
+            xalign 0.5
+            yalign 0.94
+            xmaximum 960
+            padding (20, 10)
+            background Solid("#10121aee")
+            text atb_literal(caption) color "#f1e9df" size 20 text_align 0.5
+    textbutton "收起":
+        style "log_button"
+        action Return()
+        xalign 0.92
+        yalign 0.09
+    key "K_RETURN" action Return()
+    key "game_menu" action Return()
+    if store.selfcheck_mode:
+        timer 0.5 action [Function(atb_screenshot, "prop"), Return()]
 
 
 transform day_break_line1:

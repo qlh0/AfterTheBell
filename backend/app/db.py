@@ -445,7 +445,8 @@ class Database:
             params.append(max_version)
         with self.read() as conn:
             rows = conn.execute(
-                "SELECT role, text, turn_index FROM turns WHERE game_id=? AND branch_id=?"
+                "SELECT role, text, turn_index, json_extract(meta_json, '$.mode') AS mode"
+                " FROM turns WHERE game_id=? AND branch_id=?"
                 + conditions + " ORDER BY id DESC LIMIT ?", (*params, limit),
             ).fetchall()
         return [dict(row) for row in reversed(rows)]
