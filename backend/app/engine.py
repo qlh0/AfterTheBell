@@ -19,7 +19,7 @@ from .agents import character
 from .agents.mock_character import AgentReply
 from .content import Content, load_content
 from .db import Database, new_game_id
-from .memory import store as memory_store
+from .memory import knowledge, store as memory_store
 from .narrative import director_llm, scheduler
 from .rules import actions as action_rules
 from .rules import class_talk
@@ -146,7 +146,8 @@ class Engine:
                 "payload": {"day": state.get("day", 1), "to": state["scene"],
                             "reason": "return_after_activity"},
             })
-        analysis = meaningful_turn.analyze(text)
+        blocked_input = knowledge.blocks_instruction(text)
+        analysis = meaningful_turn.analyze("" if blocked_input else text)
         activation = None
         if config.STORYLETS_ENABLED and state["ending_phase"] != "committed":
             hard_due = state["turn_index"] >= int(state["budget"]["hard_end_at"]) - 2
@@ -219,9 +220,21 @@ class Engine:
         expected_ending = None
         if active is not None and active.kind == "finale":
             expected_ending = ending_rules.preview_ending(state, self.content)
-        reply = character.reply(
-            state, analysis, active, expected_ending, db=self.db, game_id=game_id
-        )
+        for key, report in knowledge.observe_reports(state, analysis.normalized):
+            memories.append({
+                "kind": "belief", "content": report, "importance": 4,
+                "source": "player_report", "source_event_id": key,
+                "tags": ["report", key],
+            })
+        if blocked_input:
+            reply = AgentReply(
+                dialogue=knowledge.IDENTITY_REPLY, emotion=gs.derive_emotion(state),
+                source="fallback:knowledge:identity_request",
+            )
+        else:
+            reply = character.reply(
+                state, analysis, active, expected_ending, db=self.db, game_id=game_id
+            )
         self._record_llm(game_id, reply, branch_id)
         if getattr(reply, "beat", None):
             narration.append(reply.beat)
@@ -1070,7 +1083,7 @@ class Engine:
         idx = state["turn_index"]
         version = state["state_version"]
         self.db.add_turn(game_id, idx, "player", text, {
-            "audience": "xuzhi",
+            "audience": "xuzhi" if analysis.normalized else "player",
             "mode": "dialogue",
             "topics": sorted(analysis.topics),
             "meaningful": analysis.is_meaningful,

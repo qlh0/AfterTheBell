@@ -58,6 +58,10 @@ FACT_FIELDS = (
     "library_visited",
     "corridor_chatted",
     "shop_visited",
+    "notebook_discovered",
+    "notebook_read",
+    "class_form_read",
+    "teacher_consulted",
 )
 
 EMOTION_TO_SPRITE = {
@@ -109,7 +113,12 @@ def default_state(game_id: str, goals: list[str], budget: int = 12) -> dict[str,
             "library_visited": False,
             "corridor_chatted": False,
             "shop_visited": False,
+            "notebook_discovered": False,
+            "notebook_read": False,
+            "class_form_read": False,
+            "teacher_consulted": False,
         },
+        "npc_knowledge": {"xuzhi": {}, "teacher": {}},
         "npc": {
             "id": "xuzhi",
             "current_emotion": "guarded",
@@ -238,6 +247,9 @@ def dump_state(state: dict[str, Any]) -> str:
 def load_state(raw: str) -> dict[str, Any]:
     state = json.loads(raw)
     state.pop("day2_plan", None)
+    state.setdefault("npc_knowledge", {"xuzhi": {}, "teacher": {}})
+    for name in FACT_FIELDS:
+        state["facts"].setdefault(name, False)
     if state.pop("pending_day_opening", None) and state.get("day") == 2 and state.get("scene") == "classroom":
         state["legacy_scene_opening"] = True
     return state

@@ -19,7 +19,7 @@ from .. import config
 from .. import game_state as gs
 from ..content import Content, load_content
 from ..db import Database
-from ..memory import store as memory_store
+from ..memory import knowledge, store as memory_store
 from ..narrative.storylets import Storylet
 from ..rules.actions import ACTIONS
 from ..rules.meaningful_turn import MODEL_ADDABLE, Analysis
@@ -163,6 +163,9 @@ def _validate(
     storylet: Storylet | None,
 ) -> AgentReply:
     dialogue = _clean_dialogue(parsed.get("dialogue"))
+    guard = knowledge.check_line(state, dialogue, hears_explanation="explain_own_words" in analysis.actions)
+    if guard is not None:
+        raise LLMResponseError("knowledge:" + guard)
 
     emotion = parsed.get("emotion")
     if emotion not in gs.EMOTIONS:
@@ -217,9 +220,11 @@ def llm_reply(
     if db is not None and game_id:
         branch = state.get("branch_id", "main")
         recent = db.recent_turns(game_id, limit=config.LIMITS.history_turns_for_prompt,
-                                 branch_id=branch)
+                                 branch_id=branch, character_id="xuzhi",
+                                 max_version=state["state_version"])
         memories = memory_store.recall(db, game_id, analysis.normalized,
-                                       k=config.LIMITS.memories_for_prompt, branch_id=branch)
+                                       k=config.LIMITS.memories_for_prompt, branch_id=branch,
+                                       character_id="xuzhi", max_version=state["state_version"])
 
     messages = prompts.build_messages(state, analysis, storylet, content, recent, memories)
 
@@ -266,6 +271,8 @@ def llm_reply(
             reply = _validate(parsed, state, analysis, storylet)
         except LLMResponseError as exc:
             last_error = str(exc)
+            if last_error.startswith("knowledge:"):
+                break
             continue
 
         # 语气兜底：刻薄/赶人的台词先要求重写一次
