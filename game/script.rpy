@@ -34,6 +34,8 @@ default persistent.endings_seen = {}
 default game_id = None
 default branch_id = "main"
 default teacher_active = False
+default teacher_handoff = None
+default teacher_day_transition = False
 default input_mode = "xuzhi"
 default current_speaker = "xuzhi"
 default prop_view = None
@@ -190,7 +192,9 @@ label selfcheck_integration:
         selfcheck_shot_name = "teacher"
     call screen chat_ui
     $ atb_selfcheck_note("integration_teacher_ok")
-    $ atb_select_input("xuzhi")
+    $ _teacher_turn = turn_index
+    $ assert atb_advance("find_xuzhi") is None and turn_index == _teacher_turn
+    $ assert not teacher_active and input_mode == "xuzhi"
     $ atb_fill_suggestion("我答应你周五在梧桐树下等你。")
     $ _key_result = renpy.call_screen("chat_ui", selfcheck_enter=True)
     python:
@@ -230,6 +234,26 @@ label selfcheck_integration:
         selfcheck_ending_id = ending_data["id"]
     call screen ending_view(ending_data)
     $ atb_selfcheck_note("integration_ending_ok id=%s turn=%s" % (ending_data["id"], turn_index))
+    python:
+        assert atb_start() is None
+        assert atb_advance() is None and atb_advance() is None
+        atb_commit_presentation(pending_day_presentation)
+        pending_day_break = pending_day_presentation = None
+        assert day == 2 and scene_id == "classroom"
+        for _ in range(16):
+            assert atb_send("观察四周", "action") is None
+        assert atb_send("找老师", "action") is None and turn_index == 17
+        assert atb_send("成绩怎么提高？", "teacher") is None and turn_index == 18
+        assert teacher_handoff and scene_id == "classroom" and current_speaker == "teacher"
+        assert atb_sync() is None and teacher_handoff and scene_id == "classroom"
+        atb_render_scene(transition=False)
+    $ _handoff_result = renpy.call_screen("chat_ui", selfcheck_enter=True)
+    python:
+        assert _handoff_result == ("find_xuzhi", None)
+        assert atb_advance("find_xuzhi") is None and turn_index == 18
+        assert not teacher_handoff and not current_dialogue
+        assert scene_id == "school_gate" and input_mode == "xuzhi"
+        atb_selfcheck_note("integration_teacher_handoff_ok")
     return
 
 
@@ -269,6 +293,12 @@ label boot_backend:
 
 
 label chat_loop:
+    if teacher_day_transition:
+        $ teacher_day_transition = False
+        call screen day_break(pending_day_break)
+        $ atb_commit_presentation(pending_day_presentation)
+        $ pending_day_break = pending_day_presentation = None
+        $ atb_render_scene(transition=False)
     $ atb_render_scene()
     if prop_pending and prop_view:
         call screen prop_detail(prop_view, prop_scene, prop_caption)
@@ -307,6 +337,8 @@ label chat_loop:
 
     if _res[0] == "advance":
         $ _err = atb_advance()
+    elif _res[0] == "find_xuzhi":
+        $ _err = atb_advance("find_xuzhi")
     elif _res[0] == "retry":
         $ _err = atb_retry()
     else:

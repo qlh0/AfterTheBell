@@ -231,3 +231,55 @@ def test_teacher_turns_do_not_contribute_to_active_storylet_evidence(engine, db)
     assert not current["facts"]["player_explained_quote"]
     assert "late_explanation" not in current["resolved_storylets"]
     assert engine.get_diary(game_id)["count"] == 0
+
+
+def test_find_xuzhi_does_not_consume_a_turn_or_advance_the_scene(client):
+    started = client.post("/game/start").json()
+    url = f"/game/{started['game_id']}"
+    talked = client.post(url + "/interact", json={
+        "text": "找老师", "request_id": "find_teacher", "mode": "action",
+    }).json()
+    request = {
+        "intent": "find_xuzhi", "request_id": "find_xuzhi", "expected_state_version": talked["state_version"],
+    }
+    left = client.post(url + "/advance", json=request).json()
+    assert left["state_version"] == talked["state_version"] + 1
+    assert left["presentation"]["scene_id"] == talked["presentation"]["scene_id"]
+    assert left["turn"] == talked["turn"]
+    assert not left["presentation"]["teacher_active"]
+    assert client.post(url + "/advance", json=request).json() == left
+    second = client.post(url + "/advance", json={**request, "request_id": "click_again",
+                                                "expected_state_version": left["state_version"]}).json()
+    assert second["state_version"] == left["state_version"] and second["turn"] == left["turn"]
+
+
+@pytest.mark.parametrize("day,scene,turn,arrival", [
+    (2, "classroom", 17, (2, "school_gate")),
+    (2, "school_gate", 19, (2, "school_gate")),
+    (1, "school_gate", 14, (2, "classroom")),
+])
+def test_teacher_handoff_preserves_reply_until_continued_and_restores(engine, db, day, scene, turn, arrival):
+    game_id = engine.start()["game_id"]
+    state = db.load_state(game_id)
+    state.update(day=day, scene=scene, turn_index=turn, teacher_active=True)
+    db.save_state(state)
+    last = step(engine, game_id, "老师，成绩该怎么提高？", "teacher")
+    handoff = last["teacher_handoff"]
+    assert last["speaker"] == "teacher" and last["ending"] is None
+    assert handoff["dialogue"] == last["dialogue"]
+    assert handoff["presentation"]["day"] == day
+    assert handoff["presentation"]["scene_id"] == scene
+    assert handoff["presentation"]["sprite_id"] == "teacher_gojo"
+    assert (last["presentation"]["day"], last["presentation"]["scene_id"]) == arrival
+    assert not last["presentation"]["teacher_active"]
+    assert engine.get_state(game_id)["teacher_handoff"] == handoff
+
+    acknowledged = engine.advance(game_id, "continue_to_xuzhi", "find_xuzhi", last["state_version"])
+    assert acknowledged["teacher_handoff"] is None
+    assert acknowledged["scene_opening"] == last["scene_opening"]
+    assert acknowledged["turn"]["index"] == turn + 1
+    assert engine.advance(game_id, "continue_to_xuzhi", "find_xuzhi", last["state_version"]) == acknowledged
+    assert engine.restore(game_id, last["state_version"])["teacher_handoff"] == handoff
+    engine.advance(game_id, "resume_continue", "find_xuzhi")
+    answer = step(engine, game_id, "我还有话想对你说。", "xuzhi")
+    assert answer["speaker"] == "xuzhi" and answer["turn"]["index"] == turn + 2

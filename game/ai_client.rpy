@@ -158,6 +158,8 @@ init -10 python:
         store.diary_notice = ""
         store.input_mode = "xuzhi"
         store.teacher_active = False
+        store.teacher_handoff = None
+        store.teacher_day_transition = False
         store.prop_view = store.prop_scene = None
         store.prop_pending = False
         store.pending_day_break = store.pending_day_presentation = None
@@ -178,6 +180,13 @@ init -10 python:
         store.suggestions = data.get("suggestions", []) or []
         return None
 
+    def atb_show_teacher_handoff():
+        handoff = store.teacher_handoff
+        atb_commit_presentation(handoff["presentation"])
+        atb_set_turn([], handoff["dialogue"], "teacher")
+        store.input_mode = "teacher"
+        store.log_expanded = False
+
     def atb_consume(data):
         store.state_version = data["state_version"]
         store.turn_index = data["turn"]["index"]
@@ -193,7 +202,11 @@ init -10 python:
                 atb_append("narrator", opening)
         store.pending_scene_opening = opening
         atb_set_turn([line for line in data.get("narration", []) if line != opening], data.get("dialogue", ""), speaker)
-        atb_apply_presentation(data["presentation"])
+        store.teacher_handoff = data.get("teacher_handoff")
+        if store.teacher_handoff:
+            atb_show_teacher_handoff()
+        else:
+            atb_apply_presentation(data["presentation"])
         if speaker == "teacher" and store.teacher_active:
             store.input_mode = "teacher"
         elif store.input_mode == "action":
@@ -207,7 +220,9 @@ init -10 python:
         renpy.block_rollback()
 
     def atb_select_input(mode):
-        if store.pending_request or (mode == "teacher" and not store.teacher_active):
+        if store.pending_request or store.teacher_handoff or (
+            mode == "teacher" and not store.teacher_active
+        ) or (mode == "xuzhi" and store.teacher_active):
             return
         store.input_mode = mode
         store.input_caret_end = True
@@ -236,6 +251,12 @@ init -10 python:
             atb_append("action" if mode == "action" else "player", text)
         store.input_text = ""
         atb_consume(data)
+        if payload.get("intent") == "find_xuzhi":
+            store.teacher_day_transition = bool(store.pending_day_break)
+            store.input_mode = "xuzhi"
+            store.input_caret_end = True
+            atb_set_turn([], data.get("scene_opening", ""), "narrator")
+            store.pending_scene_opening = ""
         return None
 
     def atb_send(text, mode=None):
@@ -244,6 +265,8 @@ init -10 python:
             return "empty_text"
         if store.pending_request:
             return "请先重试上一项操作。"
+        if store.teacher_handoff:
+            return "请先点继续。"
         store.pending_request = ("interact", {
             "text": text,
             "mode": mode or store.input_mode,
@@ -252,13 +275,13 @@ init -10 python:
         })
         return atb_retry()
 
-    def atb_advance():
+    def atb_advance(intent="continue"):
         if store.pending_request:
             return "请先重试上一项操作。"
         store.pending_request = ("advance", {
             "request_id": atb_new_request_id(),
             "expected_state_version": store.state_version,
-            "intent": "continue",
+            "intent": intent,
         })
         return atb_retry()
 
@@ -281,6 +304,8 @@ init -10 python:
         store.turn_index = state.get("turn", {}).get("index", 0)
         store.pending_day_break = store.pending_day_presentation = None
         store.pending_scene_opening = ""
+        store.teacher_handoff = data.get("teacher_handoff")
+        store.teacher_day_transition = False
         store.pending_request = None
         store.input_text = ""
         store.input_mode = "xuzhi"
@@ -304,7 +329,10 @@ init -10 python:
             atb_set_turn([], latest["text"], latest["who"])
         else:
             atb_set_turn([latest["text"]] if latest else [], "", "narrator")
-        atb_commit_presentation(data["presentation"])
+        if store.teacher_handoff:
+            atb_show_teacher_handoff()
+        else:
+            atb_commit_presentation(data["presentation"])
         if store.teacher_active:
             store.input_mode = "teacher"
         store.prop_pending = bool(store.prop_view)
@@ -346,8 +374,12 @@ init -10 python:
         return None
 
     def atb_selfcheck_enter():
-        widget = renpy.get_screen("chat_ui").widgets["chat_input"]
-        assert widget.caret_pos == len(widget.content), "input caret did not move to the end"
+        widget = renpy.get_screen("chat_ui").widgets.get("chat_input")
+        if store.teacher_handoff:
+            assert widget is None, "input is visible before the teacher handoff"
+            atb_screenshot("teacher_handoff")
+        else:
+            assert widget.caret_pos == len(widget.content), "input caret did not move to the end"
         renpy.queue_event("K_RETURN")
 
     def atb_screenshot(name):

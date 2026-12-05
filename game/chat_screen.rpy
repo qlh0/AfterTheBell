@@ -56,7 +56,7 @@ screen chat_ui(selfcheck_enter=False):
     elif store.selfcheck_mode:
         timer 0.8 action [Function(atb_screenshot, store.selfcheck_shot_name), Return(("quit", None))]
 
-    if store.log_expanded:
+    if store.log_expanded and not store.teacher_handoff:
         ## ---------------- 右侧聊天记录抽屉（不遮女主） ----------------
         frame:
             background Solid("#0a0e16f2")
@@ -103,7 +103,7 @@ screen chat_ui(selfcheck_enter=False):
 
                     hbox:
                         spacing 10
-                        if store.panel_mode == "narration":
+                        if store.panel_mode == "narration" or (store.current_dialogue and store.current_speaker == "narrator"):
                             text "旁白" size 20 color "#b3c0d2" bold True
                         elif store.current_dialogue:
                             text ("老师" if store.current_speaker == "teacher" else "许栀") size 20 color "#f2c9a2" bold True
@@ -137,7 +137,7 @@ screen chat_ui(selfcheck_enter=False):
                                 size 20
                                 color "#eaeff8"
                                 xsize 1180
-                        $ _visible_suggestions = atb_visible_suggestions() if store.input_mode == "xuzhi" and not store.pending_request else []
+                        $ _visible_suggestions = atb_visible_suggestions() if store.input_mode == "xuzhi" and not store.pending_request and not store.teacher_handoff else []
                         if _visible_suggestions:
                             hbox:
                                 spacing 8
@@ -147,7 +147,7 @@ screen chat_ui(selfcheck_enter=False):
                                         action [Function(atb_mark_suggestion_used, sug["text"]),
                                                 Function(atb_fill_suggestion, sug["text"])]
 
-                        if not store.pending_day_break and not store.pending_request:
+                        if not store.pending_day_break and not store.pending_request and not store.teacher_handoff:
                             hbox:
                                 spacing 8
                                 $ input_label = {"xuzhi": "对许栀", "teacher": "对老师", "action": "行动"}[store.input_mode]
@@ -183,17 +183,22 @@ screen chat_ui(selfcheck_enter=False):
                         textbutton "继续" style "chat_button" action Return(("day_transition", None))
                     elif store.pending_request:
                         textbutton "重试上一步" style "chat_button" action Return(("retry", None))
-                        textbutton "结束本局" style "chat_button" action Return(("quit", None))
+                        if not store.teacher_handoff:
+                            textbutton "结束本局" style "chat_button" action Return(("quit", None))
+                    elif store.teacher_handoff:
+                        textbutton "继续" style "chat_button" action Return(("find_xuzhi", None))
                     else:
-                        textbutton "和许栀说话":
-                            style "chat_button"
-                            selected store.input_mode == "xuzhi"
-                            action Function(atb_select_input, "xuzhi")
                         if store.teacher_active:
+                            textbutton "去找许栀" style "chat_button" action Return(("find_xuzhi", None))
                             textbutton "和老师说话":
                                 style "chat_button"
                                 selected store.input_mode == "teacher"
                                 action Function(atb_select_input, "teacher")
+                        else:
+                            textbutton "和许栀说话":
+                                style "chat_button"
+                                selected store.input_mode == "xuzhi"
+                                action Function(atb_select_input, "xuzhi")
                         textbutton "行动":
                             style "chat_button"
                             selected store.input_mode == "action"
@@ -203,23 +208,26 @@ screen chat_ui(selfcheck_enter=False):
                         if store.input_mode == "action":
                             text "例如：调查抽屉、找老师" size 15 color "#98aac5" yalign 0.6
 
-        hbox:
-            xalign 1.0
-            xoffset -16
-            yoffset 14
-            spacing 8
-            textbutton (store.diary_notice or ("便签本 (%d)" % store.diary_count)):
-                style "log_button"
-                action Return(("diary", None))
-            textbutton ("聊天记录 (%d)" % len(store.chat_log)):
-                style "log_button"
-                action SetVariable("log_expanded", True)
+        if not store.teacher_handoff:
+            hbox:
+                xalign 1.0
+                xoffset -16
+                yoffset 14
+                spacing 8
+                textbutton (store.diary_notice or ("便签本 (%d)" % store.diary_count)):
+                    style "log_button"
+                    action Return(("diary", None))
+                textbutton ("聊天记录 (%d)" % len(store.chat_log)):
+                    style "log_button"
+                    action SetVariable("log_expanded", True)
 
     if not store.log_expanded:
         if store.panel_mode == "narration":
             key "K_RETURN" action SetVariable("panel_mode", "dialogue")
         elif store.pending_day_break:
             key "K_RETURN" action Return(("day_transition", None))
+        elif store.teacher_handoff and not store.pending_request:
+            key "K_RETURN" action Return(("find_xuzhi", None))
         elif not store.pending_request and store.input_text.strip():
             key "K_RETURN" action Return(("send", store.input_text))
 

@@ -124,6 +124,7 @@ class Engine:
             raise VersionConflict(state["state_version"], state)
 
         base_version = state["state_version"]
+        state.pop("teacher_handoff", None)
         changes: list[dict[str, Any]] = []
         narration: list[str] = []
         if state.pop("legacy_scene_opening", False):
@@ -332,11 +333,7 @@ class Engine:
                 })
 
         # 9.5 硬上限兜底：第 22 轮必须结束；先保证第二天校门口 + 一句收束旁白
-        force_at = (
-            int(state["budget"]["soft_end_at"])
-            if not config.STORYLETS_ENABLED
-            else int(state["budget"]["hard_end_at"])
-        )
+        force_at = self._force_end_turn(state)
         if state["ending_phase"] != "committed" and (
             gs.progress(state) >= force_at or state["turn_index"] >= force_at
         ):
@@ -363,8 +360,23 @@ class Engine:
         # 9.6 线索状态与事实对齐（幂等；读档分支自带快照）
         changes.extend(thread_rules.sync(state))
 
-        if original_place != (state["day"], state["scene"]) or state["ending_phase"] == "committed":
+        teacher_must_leave = (
+            original_place != (state["day"], state["scene"])
+            or state["turn_index"] >= self._teacher_last_turn(state)
+            or state["ending_phase"] == "committed"
+        )
+        if teacher_must_leave:
             state["teacher_active"] = False
+            if speaker == "teacher" and state["ending_phase"] != "committed":
+                day, scene = original_place
+                state["teacher_handoff"] = {
+                    "presentation": {
+                        "scene_id": scene, "day": day, "day_label": gs.DAY_LABELS[day],
+                        "sprite_id": "teacher_gojo", "teacher_active": True,
+                    },
+                    "dialogue": reply.dialogue,
+                    "scene_opening": self._scene_opening(state, day),
+                }
 
         # 10. 收尾：情绪 → 版本 → 乐观并发提交 → 日志
         emotion = reply.emotion if is_dialogue and reply.emotion in gs.EMOTIONS else gs.derive_emotion(state)
@@ -403,6 +415,8 @@ class Engine:
 
         response["scene_opening"] = scene_opening
         response["speaker"] = speaker
+        if state.get("teacher_handoff"):
+            response["teacher_handoff"] = state["teacher_handoff"]
         if state["teacher_active"]:
             response["suggestions"] = []
         response["diary"] = diary_rules.view(state, diary_entry)
@@ -445,6 +459,10 @@ class Engine:
         if expected_state_version is not None and expected_state_version != state["state_version"]:
             raise VersionConflict(state["state_version"], state)
 
+        if intent == "find_xuzhi":
+            return self._find_xuzhi(state, request_id)
+
+        state.pop("teacher_handoff", None)
         base_version = state["state_version"]
         narration: list[str] = []
         changes: list[dict[str, Any]] = []
@@ -563,6 +581,32 @@ class Engine:
 
         return self._commit_request(state, base_version, request_id, "advance", response, write_context) or response
 
+    def _find_xuzhi(self, state: dict[str, Any], request_id: str) -> dict[str, Any]:
+        """End the teacher exchange without advancing the story or charging a turn."""
+        base_version = state["state_version"]
+        handoff = state.pop("teacher_handoff", None)
+        was_talking = state.get("teacher_active") or handoff
+        state["teacher_active"] = False
+        if was_talking:
+            state["state_version"] = base_version + 1
+        line = "你向老师道别，去找许栀。"
+        response = {
+            **self._restorable_view(state),
+            "request_id": request_id,
+            "turn": self._turn_view(state),
+            "narration": [line] if was_talking else [],
+            "scene_opening": (handoff or {}).get("scene_opening", ""),
+        }
+        if not was_talking:
+            return response
+
+        def write_context(conn: Connection) -> None:
+            self.db.add_turn(state["game_id"], state["turn_index"], "narration", line,
+                             branch_id=state["branch_id"], state_version=state["state_version"],
+                             connection=conn)
+
+        return self._commit_request(state, base_version, request_id, "advance", response, write_context) or response
+
     # ---------------- 对外：读取 ----------------
 
     def _restorable_view(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -576,6 +620,7 @@ class Engine:
             "presentation": presentation,
             "suggestions": [] if state.get("teacher_active") else suggestion_rules.suggestions(state, active),
             "diary_count": len(state.get("diary", [])),
+            "teacher_handoff": state.get("teacher_handoff"),
             "ending": ending_rules.ending_block(state, self.content) if state["ending_phase"] == "committed" else None,
         }
 
@@ -942,9 +987,16 @@ class Engine:
         teacher_requested = mode == "teacher" or action == "talk_to_teacher"
         if teacher_requested:
             profile = self.content.characters["teacher"]
-            if not exploration.teacher_available(state, profile) or (mode == "teacher" and not state["teacher_active"]):
+            if (
+                state["turn_index"] >= self._teacher_last_turn(state)
+                or not exploration.teacher_available(state, profile)
+                or (mode == "teacher" and not state["teacher_active"])
+            ):
                 state["teacher_active"] = False
-                narration.append("老师现在没在和你说话。你可以在教室或校门口找他。")
+                if state["turn_index"] >= self._teacher_last_turn(state):
+                    narration.append("时间不早了，许栀还在等你把最后的话说完。")
+                else:
+                    narration.append("老师现在没在和你说话。你可以在教室或校门口找他。")
                 return AgentReply("", source="local_action"), "narrator", action, meaningful_turn.Analysis(text, text)
             state["teacher_active"] = True
             learned = gs.apply_fact_changes(state, ["teacher_consulted"], "talk_to_teacher")
@@ -1135,6 +1187,15 @@ class Engine:
     def _mentions_return_to_school(analysis: Any) -> bool:
         text = analysis.normalized
         return any(word in text for word in ("回校门口", "回学校", "回校", "校门口"))
+
+    @staticmethod
+    def _force_end_turn(state: dict[str, Any]) -> int:
+        limit = "hard_end_at" if config.STORYLETS_ENABLED else "soft_end_at"
+        return int(state["budget"][limit])
+
+    def _teacher_last_turn(self, state: dict[str, Any]) -> int:
+        # Leave the same finale window as the shared game loop.
+        return self._force_end_turn(state) - (2 if config.STORYLETS_ENABLED else 1)
 
     def _force_closure_if_due(self, state: dict[str, Any]) -> tuple[bool, str]:
         """第 22 轮前必须把场景拉到第二天校门口，并留一段收束对话。"""

@@ -118,7 +118,7 @@ class InteractRequest(BaseModel):
 class AdvanceRequest(BaseModel):
     request_id: str = Field(min_length=8, max_length=64)
     expected_state_version: int | None = None
-    intent: Literal["continue", "leave_classroom"] = "continue"
+    intent: Literal["continue", "leave_classroom", "find_xuzhi"] = "continue"
 
 
 class DiaryEntry(BaseModel):
@@ -149,11 +149,18 @@ class DiaryResponse(BaseModel):
     entries: list[DiaryEntry]
 
 
+class TeacherHandoff(BaseModel):
+    presentation: Presentation
+    dialogue: str
+    scene_opening: str = ""
+
+
 class InteractResponse(BaseModel):
     game_id: str
     request_id: str
     state_version: int
     speaker: Literal["xuzhi", "teacher", "narrator"] = "xuzhi"
+    teacher_handoff: TeacherHandoff | None = None
     dialogue: str = ""
     emotion: str = "guarded"
     narration: list[str] = Field(default_factory=list)
