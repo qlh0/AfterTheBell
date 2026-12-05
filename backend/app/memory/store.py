@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from sqlite3 import Connection
 from typing import Any
 
 from ..db import Database
@@ -22,9 +23,12 @@ def remember(
     source_event_id: str | None = None,
     tags: list[str] | None = None,
     branch_id: str = "main",
+    *, character_id: str, source: str, state_version: int, emotion: str | None = None,
+    connection: Connection | None = None,
 ) -> None:
     db.add_memory(game_id, kind, content, importance, turn_index, source_event_id,
-                  tags or [], branch_id=branch_id)
+                  tags or [], branch_id=branch_id, character_id=character_id, source=source,
+                  state_version=state_version, emotion=emotion, connection=connection)
 
 
 def _tokens(text: str) -> set[str]:
@@ -44,13 +48,19 @@ def _tokens(text: str) -> set[str]:
 
 
 def recall(db: Database, game_id: str, query: str, k: int = 6,
-           branch_id: str = "main") -> list[dict[str, Any]]:
+           branch_id: str = "main", *, character_id: str = "xuzhi",
+           max_version: int | None = None) -> list[dict[str, Any]]:
     """只召回当前时间线（分支）的记忆，读档后不会看到未来。"""
+    version_filter = " AND (state_version IS NULL OR state_version<=?)" if max_version is not None else ""
+    params = (game_id, branch_id, character_id)
+    if max_version is not None:
+        params += (max_version,)
     with db.read() as conn:
         rows = conn.execute(
-            "SELECT kind, content, importance, turn_index, tags_json FROM memories"
-            " WHERE game_id=? AND branch_id=? ORDER BY importance DESC, id DESC LIMIT 60",
-            (game_id, branch_id),
+            "SELECT kind, content, importance, turn_index, tags_json, source_event_id FROM memories"
+            " WHERE game_id=? AND branch_id=? AND character_id=?"
+            + version_filter + " ORDER BY importance DESC, id DESC LIMIT 60",
+            params,
         ).fetchall()
     if not rows:
         return []
@@ -69,6 +79,7 @@ def recall(db: Database, game_id: str, query: str, k: int = 6,
                 score,
                 {
                     "kind": row["kind"],
+                    "source_event_id": row["source_event_id"],
                     "content": content,
                     "importance": row["importance"],
                     "turn_index": row["turn_index"],

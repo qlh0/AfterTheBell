@@ -16,10 +16,10 @@ import json
 import math
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from .config import DB_PATH
 from . import game_state as gs
@@ -146,7 +146,8 @@ class Database:
             yield conn
             conn.execute("COMMIT")
         except Exception:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
             raise
         finally:
             conn.close()
@@ -172,12 +173,27 @@ class Database:
 
         旧数据统一归到 'main' 分支，可直接继续使用。
         """
-        conn = self.connect()
-        try:
+        with self.tx() as conn:
             for table in ("games", "state_snapshots", "turns", "events", "memories", "llm_calls"):
                 cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
                 if "branch_id" not in cols:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN branch_id TEXT NOT NULL DEFAULT 'main'")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(turns)")}
+            if "state_version" not in cols:
+                conn.execute("ALTER TABLE turns ADD COLUMN state_version INTEGER")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(memories)")}
+            if "character_id" not in cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN character_id TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "UPDATE memories SET character_id='xuzhi'"
+                    " WHERE kind='episode' AND content LIKE '玩家说「%」，她回应「%」'"
+                )
+            if "source" not in cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+            if "state_version" not in cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN state_version INTEGER")
+            if "emotion" not in cols:
+                conn.execute("ALTER TABLE memories ADD COLUMN emotion TEXT")
             cols = [r["name"] for r in conn.execute("PRAGMA table_info(requests)")]
             if "branch_id" not in cols:
                 conn.execute("ALTER TABLE requests RENAME TO requests_old")
@@ -193,12 +209,18 @@ class Database:
                     " SELECT game_id, 'main', request_id, endpoint, response_json, created_at FROM requests_old"
                 )
                 conn.execute("DROP TABLE requests_old")
-        finally:
-            conn.close()
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memories_owner"
+                " ON memories(game_id, branch_id, character_id, importance DESC, id DESC)"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_turns_branch ON turns(game_id, branch_id, id)")
 
     # ---------- 游戏状态 ----------
 
-    def create_game(self, state: dict[str, Any]) -> None:
+    def create_game(
+        self, state: dict[str, Any],
+        *, write_context: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> None:
         now = utcnow()
         branch = state.get("branch_id", "main")
         with self.tx() as conn:
@@ -212,6 +234,8 @@ class Database:
                 " VALUES (?,?,?,?,?)",
                 (state["game_id"], branch, state["state_version"], gs.dump_state(state), now),
             )
+            if write_context is not None:
+                write_context(conn)
 
     def load_state(self, game_id: str) -> dict[str, Any] | None:
         with self.read() as conn:
@@ -246,16 +270,24 @@ class Database:
         request_id: str | None = None,
         endpoint: str = "",
         response_payload: dict[str, Any] | None = None,
+        write_context: Callable[[sqlite3.Connection], None] | None = None,
     ) -> bool:
         """乐观并发提交：只有库里的 version 仍等于 expected_version 才写入。
 
         状态、快照与幂等响应在同一个事务里提交，避免「画面显示成功、库里没更新」。
         """
+        if state["state_version"] != expected_version + 1:
+            raise ValueError("CAS must advance the state version by one")
         gs.validate_state(state)
         now = utcnow()
         payload = gs.dump_state(state)
         branch = state.get("branch_id", "main")
         with self.tx() as conn:
+            if request_id and conn.execute(
+                "SELECT 1 FROM requests WHERE game_id=? AND branch_id=? AND request_id=?",
+                (state["game_id"], branch, request_id),
+            ).fetchone():
+                return False
             cur = conn.execute(
                 "UPDATE games SET branch_id=?, state_version=?, state_json=?, updated_at=?"
                 " WHERE game_id=? AND state_version=?",
@@ -264,13 +296,13 @@ class Database:
             if cur.rowcount == 0:
                 return False
             conn.execute(
-                "INSERT OR REPLACE INTO state_snapshots (game_id, branch_id, version, state_json, created_at)"
+                "INSERT INTO state_snapshots (game_id, branch_id, version, state_json, created_at)"
                 " VALUES (?,?,?,?,?)",
                 (state["game_id"], branch, state["state_version"], payload, now),
             )
             if request_id and response_payload is not None:
                 conn.execute(
-                    "INSERT OR REPLACE INTO requests"
+                    "INSERT INTO requests"
                     " (game_id, branch_id, request_id, endpoint, response_json, created_at)"
                     " VALUES (?,?,?,?,?,?)",
                     (
@@ -282,6 +314,8 @@ class Database:
                         now,
                     ),
                 )
+            if write_context is not None:
+                write_context(conn)
         return True
 
     def load_snapshot(self, game_id: str, version: int) -> dict[str, Any] | None:
@@ -298,25 +332,26 @@ class Database:
         to_branch: str,
         max_turn_index: int,
         max_state_version: int,
+        *, connection: sqlite3.Connection | None = None,
     ) -> None:
         """读档时把「过去」复制到新分支：只复制读档点之前的对话、记忆与事件。
 
         新分支因此既有历史上下文，又看不到旧时间线的未来。
         """
-        with self.tx() as conn:
+        with (self.tx() if connection is None else nullcontext(connection)) as conn:
             conn.execute(
-                "INSERT INTO turns (game_id, branch_id, turn_index, role, text, meta_json, created_at)"
-                " SELECT game_id, ?, turn_index, role, text, meta_json, created_at FROM turns"
-                " WHERE game_id=? AND branch_id=? AND turn_index<=? ORDER BY id",
-                (to_branch, game_id, from_branch, max_turn_index),
+                "INSERT INTO turns (game_id, branch_id, turn_index, role, text, meta_json, created_at, state_version)"
+                " SELECT game_id, ?, turn_index, role, text, meta_json, created_at, state_version FROM turns"
+                " WHERE game_id=? AND branch_id=? AND (state_version<=? OR (state_version IS NULL AND turn_index<?)) ORDER BY id",
+                (to_branch, game_id, from_branch, max_state_version, max_turn_index),
             )
             conn.execute(
                 "INSERT INTO memories (game_id, branch_id, kind, content, importance, turn_index,"
-                " source_event_id, tags_json, created_at)"
+                " source_event_id, tags_json, created_at, character_id, source, state_version, emotion)"
                 " SELECT game_id, ?, kind, content, importance, turn_index, source_event_id,"
-                " tags_json, created_at FROM memories"
-                " WHERE game_id=? AND branch_id=? AND turn_index<=? ORDER BY id",
-                (to_branch, game_id, from_branch, max_turn_index),
+                " tags_json, created_at, character_id, source, state_version, emotion FROM memories"
+                " WHERE game_id=? AND branch_id=? AND (state_version<=? OR (state_version IS NULL AND turn_index<?)) ORDER BY id",
+                (to_branch, game_id, from_branch, max_state_version, max_turn_index),
             )
             conn.execute(
                 "INSERT INTO events (game_id, branch_id, event_id, kind, status, payload_json,"
@@ -369,24 +404,42 @@ class Database:
         text: str,
         meta: dict[str, Any] | None = None,
         branch_id: str = "main",
+        *, state_version: int | None = None, connection: sqlite3.Connection | None = None,
     ) -> None:
-        with self.tx() as conn:
+        with (self.tx() if connection is None else nullcontext(connection)) as conn:
             conn.execute(
-                "INSERT INTO turns (game_id, branch_id, turn_index, role, text, meta_json, created_at)"
-                " VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO turns (game_id, branch_id, turn_index, role, text, meta_json, created_at, state_version)"
+                " VALUES (?,?,?,?,?,?,?,?)",
                 (game_id, branch_id, turn_index, role, text,
-                 json.dumps(meta or {}, ensure_ascii=False), utcnow()),
+                 json.dumps(meta or {}, ensure_ascii=False), utcnow(), state_version),
             )
 
-    def recent_turns(self, game_id: str, limit: int = 8, branch_id: str = "main") -> list[dict[str, Any]]:
+    def recent_turns(
+        self, game_id: str, limit: int = 8, branch_id: str = "main",
+        *, character_id: str | None = None, max_version: int | None = None,
+    ) -> list[dict[str, Any]]:
+        params: list[Any] = [game_id, branch_id]
+        conditions = ""
+        if character_id is not None:
+            # Only explicitly shared narration is visible. Legacy main dialogue
+            # is recognizable by its player metadata and Xuzhi speaker.
+            conditions += (
+                " AND (json_extract(meta_json, '$.audience')=?"
+                " OR (json_extract(meta_json, '$.audience') IS NULL AND (role=?"
+                " OR (?='xuzhi' AND role='player' AND (json_type(meta_json, '$.topics')='array'"
+                " OR json_extract(meta_json, '$.mode')='dialogue'))"
+                " OR (?='teacher' AND role='player' AND json_extract(meta_json, '$.mode')='teacher'))))"
+            )
+            params.extend((character_id, character_id, character_id, character_id))
+        if max_version is not None:
+            conditions += " AND (state_version IS NULL OR state_version<=?)"
+            params.append(max_version)
         with self.read() as conn:
             rows = conn.execute(
-                "SELECT role, text, meta_json, turn_index FROM turns"
-                " WHERE game_id=? AND branch_id=? ORDER BY id DESC LIMIT ?",
-                (game_id, branch_id, limit),
+                "SELECT role, text, turn_index FROM turns WHERE game_id=? AND branch_id=?"
+                + conditions + " ORDER BY id DESC LIMIT ?", (*params, limit),
             ).fetchall()
-        out = [{"role": r["role"], "text": r["text"], "turn_index": r["turn_index"]} for r in rows]
-        return list(reversed(out))
+        return [dict(row) for row in reversed(rows)]
 
     def add_event(
         self,
@@ -397,8 +450,9 @@ class Database:
         payload: dict[str, Any] | None = None,
         state_version: int = 0,
         branch_id: str = "main",
+        *, connection: sqlite3.Connection | None = None,
     ) -> None:
-        with self.tx() as conn:
+        with (self.tx() if connection is None else nullcontext(connection)) as conn:
             conn.execute(
                 "INSERT INTO events (game_id, branch_id, event_id, kind, status, payload_json, state_version, created_at)"
                 " VALUES (?,?,?,?,?,?,?,?)",
@@ -443,27 +497,30 @@ class Database:
         source_event_id: str | None = None,
         tags: list[str] | None = None,
         branch_id: str = "main",
+        *, character_id: str = "", source: str = "", state_version: int | None = None,
+        emotion: str | None = None, connection: sqlite3.Connection | None = None,
     ) -> None:
-        with self.tx() as conn:
+        with (self.tx() if connection is None else nullcontext(connection)) as conn:
             conn.execute(
                 "INSERT INTO memories (game_id, branch_id, kind, content, importance, turn_index,"
-                " source_event_id, tags_json, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
+                " source_event_id, tags_json, created_at, character_id, source, state_version, emotion)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (game_id, branch_id, kind, content, importance, turn_index, source_event_id,
-                 json.dumps(tags or [], ensure_ascii=False), utcnow()),
+                 json.dumps(tags or [], ensure_ascii=False), utcnow(), character_id, source, state_version, emotion),
             )
 
     def all_turns(self, game_id: str, branch_id: str = "main") -> list[dict[str, Any]]:
         """按时间顺序返回某一分支的全部对话流水（生成对局记录用）。"""
         with self.read() as conn:
             rows = conn.execute(
-                "SELECT turn_index, role, text, meta_json, created_at FROM turns"
+                "SELECT turn_index, role, text, meta_json, created_at, state_version FROM turns"
                 " WHERE game_id=? AND branch_id=? ORDER BY id ASC",
                 (game_id, branch_id),
             ).fetchall()
         return [
             {
                 "turn_index": r["turn_index"],
+                "state_version": r["state_version"],
                 "role": r["role"],
                 "text": r["text"],
                 "meta": json.loads(r["meta_json"] or "{}"),

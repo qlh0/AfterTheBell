@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import uuid
+from sqlite3 import Connection
 from typing import Any
 
 from . import config
@@ -74,13 +75,18 @@ class Engine:
         state = gs.default_state(game_id, self.content.goal_ids(), self.content.budget())
         thread_rules.sync(state)
         state["npc"]["current_emotion"] = gs.derive_emotion(state)
-        self.db.create_game(state)
         branch = state["branch_id"]
-        self.db.add_event(game_id, "game_started", "system", "committed",
-                          {"scene": state["scene"]}, 0, branch_id=branch)
-        for line in OPENING_NARRATION:
-            self.db.add_turn(game_id, 0, "narration", line, branch_id=branch)
-        self.db.add_turn(game_id, 0, "xuzhi", OPENING_LINE, {"opening": True}, branch_id=branch)
+
+        def write_context(conn: Connection) -> None:
+            self.db.add_event(game_id, "game_started", "system", "committed",
+                              {"scene": state["scene"]}, 0, branch_id=branch, connection=conn)
+            for line in OPENING_NARRATION:
+                self.db.add_turn(game_id, 0, "narration", line, branch_id=branch,
+                                 state_version=0, connection=conn)
+            self.db.add_turn(game_id, 0, "xuzhi", OPENING_LINE, {"opening": True, "audience": "xuzhi"},
+                             branch_id=branch, state_version=0, connection=conn)
+
+        self.db.create_game(state, write_context=write_context)
         return {
             "game_id": game_id,
             "state_version": state["state_version"],
@@ -316,6 +322,7 @@ class Engine:
                             kind, content, importance, tags = resolution.memory
                             memories.append({
                                 "kind": kind,
+                                "source_event_id": active.id,
                                 "content": content,
                                 "importance": importance,
                                 "tags": tags,
@@ -499,11 +506,13 @@ class Engine:
         )
 
         response["scene_opening"] = scene_opening
-        if not self.db.save_state_cas(state, base_version, request_id, "interact", response):
-            latest = self.db.load_state(game_id) or state
-            raise VersionConflict(latest.get("state_version", -1), latest)
+        def write_context(conn: Connection) -> None:
+            self._persist_turn_logs(game_id, state, text, reply, analysis, narration,
+                                    events, memories, branch_id, connection=conn)
 
-        self._persist_turn_logs(game_id, state, text, reply, analysis, narration, events, memories, branch_id)
+        return_cached = self._commit_request(state, base_version, request_id, "interact", response, write_context)
+        if return_cached is not None:
+            return return_cached
 
         # 结局提交后保存一份对局记录（失败不影响对局；/record 可按需重建）
         if ending_block is not None and state["ending_phase"] == "committed":
@@ -641,16 +650,13 @@ class Engine:
         response["presentation"]["event_title"] = active.title if active else None
         response["presentation"]["event_badge"] = active is not None
 
-        if not self.db.save_state_cas(state, base_version, request_id, "advance", response):
-            latest = self.db.load_state(game_id) or state
-            raise VersionConflict(latest.get("state_version", -1), latest)
+        def write_context(conn: Connection) -> None:
+            self.db.add_turn(game_id, state["turn_index"], "narration",
+                             "\n".join(narration) or "（你们站了一会儿。）", branch_id=branch_id,
+                             state_version=state["state_version"], connection=conn)
+            self._persist_events(state, events, conn)
 
-        self.db.add_turn(game_id, state["turn_index"], "narration",
-                         "\n".join(narration) or "（你们站了一会儿。）", branch_id=branch_id)
-        for ev in events:
-            self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
-                              state["state_version"], branch_id=branch_id)
-        return response
+        return self._commit_request(state, base_version, request_id, "advance", response, write_context) or response
 
     # ---------------- 对外：读取 ----------------
 
@@ -740,20 +746,21 @@ class Engine:
         snapshot["scheduled_at_version"] = None
         snapshot["last_plan_turn"] = -1
 
-        if not self.db.save_state_cas(snapshot, base_version):
+        def write_context(conn: Connection) -> None:
+            self.db.copy_branch_context(
+                game_id, from_branch=from_branch, to_branch=new_branch,
+                max_turn_index=int(snapshot.get("turn_index", 0)), max_state_version=version,
+                connection=conn,
+            )
+            self.db.add_event(
+                game_id, "restore", "system", "committed",
+                {"restored_version": version, "from_branch": current.get("branch_id", "main")},
+                snapshot["state_version"], branch_id=new_branch, connection=conn,
+            )
+
+        if not self.db.save_state_cas(snapshot, base_version, write_context=write_context):
             latest = self.db.load_state(game_id) or snapshot
             raise VersionConflict(latest.get("state_version", -1), latest)
-        # 把读档点之前的上下文复制进新分支（未来不复制）
-        self.db.copy_branch_context(
-            game_id,
-            from_branch=from_branch,
-            to_branch=new_branch,
-            max_turn_index=int(snapshot.get("turn_index", 0)),
-            max_state_version=version,
-        )
-        self.db.add_event(game_id, "restore", "system", "committed",
-                          {"restored_version": version, "from_branch": current.get("branch_id", "main")},
-                          snapshot["state_version"], branch_id=new_branch)
         return {"restored_from": version, "state_version": snapshot["state_version"],
                 "branch_id": new_branch, "state": self._public_state(snapshot)}
 
@@ -1030,6 +1037,23 @@ class Engine:
             return "她的语气冷了一点"
         return None
 
+    def _commit_request(self, state, base_version, request_id, endpoint, response, write_context):
+        if self.db.save_state_cas(state, base_version, request_id, endpoint, response, write_context):
+            return None
+        game_id = state["game_id"]
+        latest = self.db.load_state(game_id) or state
+        branch = state["branch_id"]
+        if latest["branch_id"] == branch:
+            cached = self.db.get_cached_response(game_id, request_id, branch)
+            if cached is not None:
+                return cached
+        raise VersionConflict(latest["state_version"], latest)
+
+    def _persist_events(self, state, events, connection: Connection) -> None:
+        for ev in events:
+            self.db.add_event(state["game_id"], ev["event_id"], ev["kind"], ev["status"], ev["payload"],
+                              state["state_version"], branch_id=state["branch_id"], connection=connection)
+
     def _persist_turn_logs(
         self,
         game_id: str,
@@ -1040,24 +1064,27 @@ class Engine:
         narration: list[str],
         events: list[dict[str, Any]],
         memories: list[dict[str, Any]],
-        branch_id: str = "main",
+        branch_id: str,
+        *, connection: Connection,
     ) -> None:
         idx = state["turn_index"]
+        version = state["state_version"]
         self.db.add_turn(game_id, idx, "player", text, {
+            "audience": "xuzhi",
+            "mode": "dialogue",
             "topics": sorted(analysis.topics),
             "meaningful": analysis.is_meaningful,
             "reason": analysis.meaningful_reason,
-        }, branch_id=branch_id)
+        }, branch_id=branch_id, state_version=version, connection=connection)
         for line in narration:
-            self.db.add_turn(game_id, idx, "narration", line, branch_id=branch_id)
+            self.db.add_turn(game_id, idx, "narration", line, branch_id=branch_id,
+                             state_version=version, connection=connection)
         self.db.add_turn(game_id, idx, "xuzhi", reply.dialogue, {
             "source": reply.source,
             "emotion": state["npc"]["current_emotion"],
-        }, branch_id=branch_id)
+        }, branch_id=branch_id, state_version=version, connection=connection)
 
-        for ev in events:
-            self.db.add_event(game_id, ev["event_id"], ev["kind"], ev["status"], ev["payload"],
-                              state["state_version"], branch_id=branch_id)
+        self._persist_events(state, events, connection)
 
         if analysis.is_meaningful:
             memories.append({
@@ -1074,4 +1101,9 @@ class Engine:
                 source_event_id=mem.get("source_event_id"),
                 tags=list(mem.get("tags") or []),
                 branch_id=branch_id,
+                character_id=mem.get("character_id", "xuzhi"),
+                source=mem.get("source", "storylet" if mem.get("source_event_id") else "dialogue"),
+                state_version=version,
+                emotion=state["npc"]["current_emotion"],
+                connection=connection,
             )
