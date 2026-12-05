@@ -120,16 +120,17 @@ def try_activate(state: dict[str, Any], library: StoryletLibrary) -> Activation 
 
 
 def trigger_by_text(
-    state: dict[str, Any], library: StoryletLibrary, text: str
+    state: dict[str, Any], library: StoryletLibrary, text: str = "", *, destination: str | None = None,
 ) -> Activation | None:
-    """玩家这句话里出现「去图书馆/走廊/小卖部」等关键词时，直接进入插曲。"""
+    """按对话关键词或行动指定的地点，激活符合条件的手动插曲。"""
     if state.get("active_storylet") or state.get("ending_phase") == "committed":
         return None
     lowered = text or ""
     for storylet in library.manual_eligible(state):
-        if not storylet.trigger_keywords:
-            continue
-        if any(keyword in lowered for keyword in storylet.trigger_keywords):
+        if destination is not None:
+            if storylet.kind == "activity" and storylet.enter_scene == destination:
+                return _activate(state, storylet, "action")
+        elif any(keyword in lowered for keyword in storylet.trigger_keywords):
             return _activate(state, storylet, "keyword")
     return None
 

@@ -283,3 +283,59 @@ def test_teacher_handoff_preserves_reply_until_continued_and_restores(engine, db
     engine.advance(game_id, "resume_continue", "find_xuzhi")
     answer = step(engine, game_id, "我还有话想对你说。", "xuzhi")
     assert answer["speaker"] == "xuzhi" and answer["turn"]["index"] == turn + 2
+
+
+@pytest.mark.parametrize("destination, command, activity_id, fact, lines", [
+    ("corridor", "我想去走廊站一会儿", "corridor_chat", "corridor_chatted",
+     ("你最近是不是在躲我？", "其实我只是有点担心你。")),
+    ("library", "前往图书馆", "library_study", "library_visited",
+     ("这道题你会吗？", "那我们先把这页看完吧。")),
+    ("shop", "一起去小卖部买东西", "shop_trip", "shop_visited",
+     ("你想喝什么？我请你。", "买两瓶一样的吧，路上喝。")),
+])
+def test_action_mode_uses_existing_activity(engine, db, destination, command, activity_id, fact, lines):
+    game_id = engine.start()["game_id"]
+    if destination == "shop":
+        engine.advance(game_id, "first_gate")
+    before = db.load_state(game_id)
+    entered = step(engine, game_id, command)
+    assert entered["presentation"]["scene_id"] == destination
+    assert entered["active_event_id"] == activity_id
+    assert entered["turn"]["index"] == before["turn_index"] + 1
+    assert entered["speaker"] == "narrator" and not entered["diary"]["updated"]
+    entered_state = db.load_state(game_id)
+    assert entered_state["relationship"] == before["relationship"]
+    assert not entered_state["facts"][fact]
+    for line in lines:
+        step(engine, game_id, line, "xuzhi")
+    assert db.load_state(game_id)["facts"][fact]
+    left = step(engine, game_id, "回校门口")
+    assert (left["state"]["day"], left["state"]["scene"]) == (1, "school_gate")
+    again = step(engine, game_id, command)
+    assert again["presentation"]["scene_id"] == "school_gate"
+    assert again["active_event_id"] is None
+
+
+def test_action_mode_rejects_ineligible_or_unconfirmed_activity(engine, db):
+    game_id = engine.start()["game_id"]
+    denied = step(engine, game_id, "去小卖部")
+    assert "现在去不了那里。" in denied["narration"]
+    for text in ("不去图书馆", "图书馆", "如果去走廊会发生什么？"):
+        assert step(engine, game_id, text)["state"]["scene"] == "classroom"
+    assert not db.load_state(game_id)["used_storylets"]
+    corridor = step(engine, game_id, "去走廊")
+    assert corridor["presentation"]["scene_id"] == "corridor"
+    busy = step(engine, game_id, "去图书馆")
+    assert busy["state"]["scene"] == "corridor" and busy["active_event_id"] == "corridor_chat"
+
+
+def test_action_destination_api_renders_activity_scene(client):
+    game_id = client.post("/game/start").json()["game_id"]
+    response = client.post(f"/game/{game_id}/interact", json={
+        "text": "去图书馆", "mode": "action", "request_id": "walk_to_library",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["presentation"]["scene_id"] == "library"
+    assert data["presentation"]["event_badge"]
+    assert data["narration"]

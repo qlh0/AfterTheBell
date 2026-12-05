@@ -206,7 +206,7 @@ screen chat_ui(selfcheck_enter=False):
                         textbutton "推进时间" style "chat_button" action Return(("advance", None))
                         textbutton "结束本局" style "chat_button" action Return(("quit", None))
                         if store.input_mode == "action":
-                            text "例如：调查抽屉、找老师" size 15 color "#98aac5" yalign 0.6
+                            text "例如：调查抽屉、去图书馆、找老师" size 15 color "#98aac5" yalign 0.6
 
         if not store.teacher_handoff:
             hbox:

@@ -12,9 +12,13 @@ from . import actions
 
 Action = Literal[
     "discover_notebook", "read_notebook", "read_class_form",
-    "talk_to_teacher", "give_space", "leave_scene", "other",
+    "talk_to_teacher", "give_space", "leave_scene", "return_to_gate",
+    "visit_corridor", "visit_library", "visit_shop", "other",
 ]
-ACTIONS = get_args(Action)
+ACTIVITY_NAMES = {"走廊": "corridor", "图书馆": "library", "小卖部": "shop"}
+ACTIVITY_DESTINATIONS = {"visit_" + scene: scene for scene in ACTIVITY_NAMES.values()}
+LOCAL_ACTIONS = {*ACTIVITY_DESTINATIONS, "give_space", "leave_scene", "return_to_gate"}
+ACTIONS = tuple(action for action in get_args(Action) if action not in LOCAL_ACTIONS)
 PROPS = {"read_notebook": "prop_notebook", "read_class_form": "prop_class_form"}
 NOTEBOOK = "「我想试试理科重点班，那里的课程正是我想学的。可是换班以后，他还会等我一起放学吗？」"
 FORM = "分班意向表｜姓名：许栀｜意向：申请理科重点班｜状态：意向登记，尚未确认。"
@@ -32,8 +36,15 @@ class Effect:
 def recognize(text: str) -> Action | None:
     """None allows classification. 'other' blocks it for non-attempts and commands."""
     if (knowledge.blocks_instruction(text) or text.lstrip().startswith(("{", "[", "```"))
-            or re.search(r"不(?:想|要|用|打算|找|看|翻|离开|回家)|别(?:找|看|翻|走)|如果|假如|假设|「|『|“", text)):
+            or re.search(r"不(?:想|要|用|打算|找|看|翻|离开|回家)|别(?:找|看|翻|走|去|进)|不(?:去|进|前往|到)|如果|假如|假设|「|『|“", text)):
         return "other"
+    destination = re.search(
+        r"(?:前往|进入|进|去|走到|走进|走向|到)(?:一趟|趟)?\s*(走廊|图书馆|小卖部)", text
+    )
+    if destination:
+        return cast(Action, "visit_" + ACTIVITY_NAMES[destination[1]])
+    if re.search(r"(?:返回|回到|回)校门口", text):
+        return "return_to_gate"
     if re.search(r"(?:找|询问|请教|走向|问|和|跟).{0,8}(?:老师|班主任)|(?:老师|班主任).{0,8}(?:聊|问|请教)", text):
         return "talk_to_teacher"
     if re.search(r"退后一步|退开一点|让开|给(?:她|许栀)一点空间", text):
@@ -42,7 +53,7 @@ def recognize(text: str) -> Action | None:
         return "read_notebook"
     if re.search(r"分班(?:意向)?表|意向表", text) and re.search(r"翻|读|打开|查|看|核对", text):
         return "read_class_form"
-    if re.search(r"离开(?:当前场景|教室|这里|校门口|图书馆|走廊|小卖部)?|先走|回家|回校门口|去校门口", text):
+    if re.search(r"离开(?:当前场景|教室|这里|校门口|图书馆|走廊|小卖部)?|先走|回家|去校门口", text):
         return "leave_scene"
     if re.search(r"抽屉|(?:搜|探索|调查|观察).{0,8}教室|教室.{0,8}(?:搜|探索|调查|观察)", text):
         return "discover_notebook"
@@ -53,9 +64,6 @@ def classified(result: dict, text: str) -> Action:
     action = result.get("action")
     # The model does not supply narration, parameters, facts, or state changes.
     if set(result) != {"action"} or not isinstance(action, str) or action not in ACTIONS:
-        return "other"
-    # Require an explicit local intent for social effects and leaving a scene.
-    if action in ("give_space", "leave_scene"):
         return "other"
     if action in PROPS and not re.search(r"读|翻|打开|摊开|查看|看内容|看看|看一眼", text):
         return "other"
