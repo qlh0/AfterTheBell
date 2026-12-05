@@ -23,7 +23,7 @@ from .engine import (
     GameNotFound,
     VersionConflict,
 )
-from .schemas import AdvanceRequest, InteractRequest, StartRequest
+from .schemas import AdvanceRequest, DiaryResponse, InteractRequest, StartRequest
 
 API_VERSION = "0.3.2"
 
@@ -92,6 +92,10 @@ def create_app(db: Database | None = None) -> FastAPI:
             intent=body.intent,
             expected_state_version=body.expected_state_version,
         )
+
+    @app.get("/game/{game_id}/diary", response_model=DiaryResponse)
+    def diary(game_id: str):
+        return engine.get_diary(game_id)
 
     @app.get("/game/{game_id}/events")
     def events(game_id: str):

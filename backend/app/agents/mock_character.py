@@ -15,6 +15,7 @@ from typing import Any
 
 from .. import game_state as gs
 from ..narrative.storylets import Storylet
+from ..rules import diary
 from ..rules.meaningful_turn import Analysis, primary_topic
 from ..rules.outcome_rules import default_outcome
 
@@ -244,9 +245,13 @@ def reply(
     analysis: Analysis,
     storylet: Storylet | None,
     expected_ending: str | None = None,
+    *, diary_pages: list[dict[str, Any]] | None = None,
 ) -> AgentReply:
     idx = state["turn_index"]
     emotion = gs.derive_emotion(state)
+    recalled = diary.recall_reply(state, analysis, diary_pages or [])
+    if recalled is not None:
+        return AgentReply(dialogue=recalled, emotion=emotion)
 
     if storylet is not None and storylet.kind == "finale":
         # 她是否给出最后的答复，取决于玩家这一句是否真的把话推进了一步

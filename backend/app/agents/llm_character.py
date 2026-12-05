@@ -21,6 +21,7 @@ from ..content import Content, load_content
 from ..db import Database
 from ..memory import knowledge, store as memory_store
 from ..narrative.storylets import Storylet
+from ..rules import diary
 from ..rules.actions import ACTIONS
 from ..rules.meaningful_turn import MODEL_ADDABLE, Analysis
 from ..rules import npc_intents
@@ -224,9 +225,11 @@ def llm_reply(
                                  max_version=state["state_version"])
         memories = memory_store.recall(db, game_id, analysis.normalized,
                                        k=config.LIMITS.memories_for_prompt, branch_id=branch,
-                                       character_id="xuzhi", max_version=state["state_version"])
+                                       character_id="xuzhi", max_version=state["state_version"],
+                                       exclude_kind="diary")
 
-    messages = prompts.build_messages(state, analysis, storylet, content, recent, memories)
+    pages = diary.recalled_pages(db, state, analysis.normalized)
+    messages = prompts.build_messages(state, analysis, storylet, content, recent, memories, pages)
 
     started = time.monotonic()
     last_error = ""
@@ -287,7 +290,7 @@ def llm_reply(
                                 "同时给玩家留一个能接的话头。重写这一句，只输出 JSON。"},
                 ]
                 continue
-            soft = mock_character.reply(state, analysis, storylet, expected_ending)
+            soft = mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)
             soft.source = "fallback:too_harsh"
             soft.error = "too_harsh"
             soft.latency_ms = int((time.monotonic() - started) * 1000)
@@ -325,7 +328,7 @@ def llm_reply(
                                 "如果不想说，就明确收住这个话题，让玩家能继续。只输出 JSON。"},
                 ]
                 continue
-            soft = mock_character.reply(state, analysis, storylet, expected_ending)
+            soft = mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)
             soft.source = "fallback:stalling"
             soft.error = "stalling"
             soft.latency_ms = int((time.monotonic() - started) * 1000)
@@ -333,7 +336,7 @@ def llm_reply(
             soft.prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
             soft.completion_tokens = int(usage.get("completion_tokens", 0) or 0)
             return soft
-            soft = mock_character.reply(state, analysis, storylet, expected_ending)
+            soft = mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)
             soft.source = "fallback:class_evasive"
             soft.error = "class_evasive"
             soft.latency_ms = int((time.monotonic() - started) * 1000)
@@ -348,7 +351,7 @@ def llm_reply(
         reply.completion_tokens = int(usage.get("completion_tokens", 0) or 0)
         return reply
 
-    fallback = mock_character.reply(state, analysis, storylet, expected_ending)
+    fallback = mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)
     fallback.source = f"fallback:{last_error}"
     fallback.error = last_error
     fallback.latency_ms = int((time.monotonic() - started) * 1000)

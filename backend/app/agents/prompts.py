@@ -16,6 +16,7 @@ from ..config import PROMPTS_DIR
 from ..content import Content
 from ..memory import knowledge
 from ..narrative.storylets import Storylet
+from ..rules import diary
 from ..rules.actions import ACTIONS
 from ..rules.meaningful_turn import Analysis
 from ..rules.npc_intents import prompt_lines as npc_intent_lines
@@ -188,6 +189,7 @@ def user_prompt(
     content: Content,
     recent_turns: list[dict[str, Any]],
     memories: list[dict[str, Any]],
+    diary_pages: list[dict[str, Any]] | None = None,
 ) -> str:
     char = content.characters["xuzhi"]
     scene_cn = SCENE_CN.get(state["scene"], "校门口（傍晚）")
@@ -231,12 +233,13 @@ def user_prompt(
         "【你记得的事】",
     ]
 
-    if memories:
-        parts += [f"- {m['content']}" for m in memories]
+    remembered = [m for m in memories if m.get("kind") != "diary"]
+    if remembered:
+        parts += [f"- {m['content']}" for m in remembered]
     else:
         parts.append("- （还没有特别值得记住的事）")
 
-    parts += ["", "【最近说过的话】"]
+    parts += ["", "【便签本】", *diary.prompt_lines(state, diary_pages or []), "", "【最近说过的话】"]
     recent = _recent_lines(recent_turns)
     parts += recent if recent else ["- （这是你们今天的第一句话）"]
 
@@ -309,8 +312,9 @@ def build_messages(
     content: Content,
     recent_turns: list[dict[str, Any]],
     memories: list[dict[str, Any]],
+    diary_pages: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     return [
         {"role": "system", "content": system_prompt(content, storylet)},
-        {"role": "user", "content": user_prompt(state, analysis, storylet, content, recent_turns, memories)},
+        {"role": "user", "content": user_prompt(state, analysis, storylet, content, recent_turns, memories, diary_pages)},
     ]

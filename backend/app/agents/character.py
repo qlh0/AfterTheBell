@@ -11,6 +11,7 @@ from typing import Any
 
 from .. import config
 from ..narrative.storylets import Storylet
+from ..rules import diary
 from ..rules.meaningful_turn import Analysis
 from . import mock_character
 from .mock_character import AgentReply
@@ -30,8 +31,10 @@ def reply(
 
             return llm_reply(state, analysis, storylet, expected_ending, db=db, game_id=game_id)
         except Exception as exc:  # 网络/格式失败都必须兜底，界面不能卡死
-            fallback = mock_character.reply(state, analysis, storylet, expected_ending)
+            pages = diary.recalled_pages(db, state, analysis.normalized) if diary.asks_what_she_wrote(analysis.normalized) else []
+            fallback = mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)
             fallback.source = f"fallback:{type(exc).__name__}"
             fallback.error = f"{type(exc).__name__}: {exc}"
             return fallback
-    return mock_character.reply(state, analysis, storylet, expected_ending)
+    pages = diary.recalled_pages(db, state, analysis.normalized) if diary.asks_what_she_wrote(analysis.normalized) else []
+    return mock_character.reply(state, analysis, storylet, expected_ending, diary_pages=pages)

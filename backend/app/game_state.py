@@ -118,6 +118,7 @@ def default_state(game_id: str, goals: list[str], budget: int = 12) -> dict[str,
             "class_form_read": False,
             "teacher_consulted": False,
         },
+        "diary": [],
         "npc_knowledge": {"xuzhi": {}, "teacher": {}},
         "npc": {
             "id": "xuzhi",

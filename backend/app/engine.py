@@ -24,6 +24,7 @@ from .narrative import director_llm, scheduler
 from .rules import actions as action_rules
 from .rules import class_talk
 from .rules import goals as goal_rules
+from .rules import diary as diary_rules
 from .rules import endings as ending_rules
 from .rules import meaningful_turn, storylet_resolution, suggestions as suggestion_rules
 from .rules import npc_intents
@@ -148,6 +149,9 @@ class Engine:
             })
         blocked_input = knowledge.blocks_instruction(text)
         analysis = meaningful_turn.analyze("" if blocked_input else text)
+        diary_query = diary_rules.asks_what_she_wrote(analysis.normalized)
+        if diary_query:
+            analysis = meaningful_turn.Analysis(analysis.text, analysis.normalized, is_question=True)
         activation = None
         if config.STORYLETS_ENABLED and state["ending_phase"] != "committed":
             hard_due = state["turn_index"] >= int(state["budget"]["hard_end_at"]) - 2
@@ -156,7 +160,7 @@ class Engine:
                 if closure:
                     narration.append(closure)
                 activation = scheduler.force_finale(state, self.content.storylets)
-            else:
+            elif not (blocked_input or diary_query):
                 # 玩家明确说「去图书馆/走廊/小卖部」时，优先于排期事件
                 activation = scheduler.trigger_by_text(
                     state, self.content.storylets, analysis.normalized
@@ -220,7 +224,8 @@ class Engine:
         expected_ending = None
         if active is not None and active.kind == "finale":
             expected_ending = ending_rules.preview_ending(state, self.content)
-        for key, report in knowledge.observe_reports(state, analysis.normalized):
+        reports = [] if diary_query else knowledge.observe_reports(state, analysis.normalized)
+        for key, report in reports:
             memories.append({
                 "kind": "belief", "content": report, "importance": 4,
                 "source": "player_report", "source_event_id": key,
@@ -235,6 +240,10 @@ class Engine:
             reply = character.reply(
                 state, analysis, active, expected_ending, db=self.db, game_id=game_id
             )
+        if diary_query:
+            reply.actions = []
+            reply.npc_intent = None
+            reply.storylet_outcome = None
         self._record_llm(game_id, reply, branch_id)
         if getattr(reply, "beat", None):
             narration.append(reply.beat)
@@ -269,7 +278,7 @@ class Engine:
         # 5. 事件推进：证据足够才结算；否则等待 / 超时放弃（绝不默认成功）
         ending_block: dict[str, Any] | None = None
         resolved_id: str | None = None
-        if active is not None:
+        if active is not None and not (blocked_input or diary_query):
             resolved_set = state.setdefault("resolved_storylets", [])
             progress_rules.update_evidence(state, active, analysis, reply.actions)
             state["storylet_turns"] = int(state.get("storylet_turns", 0)) + 1
@@ -365,6 +374,13 @@ class Engine:
         state["turn_index"] += 1
         if analysis.is_meaningful:
             state["meaningful_turns"] += 1
+
+        diary_entry = diary_rules.commit_if_worth(state, analysis, state["turn_index"])
+        if diary_entry is not None:
+            memories.append({
+                **diary_rules.as_memory(diary_entry),
+                "source_event_id": f"diary:{base_version + 1}",
+            })
 
         # 7. 场景推进：保证第一天的校门口、第二天的教室/校门口自然出现
         before_scene, before_day = state["scene"], int(state.get("day", 1))
@@ -519,6 +535,8 @@ class Engine:
         )
 
         response["scene_opening"] = scene_opening
+        response["diary"] = diary_rules.view(state, diary_entry)
+        response["ui_hints"]["diary_notice"] = response["diary"]["notice"]
         def write_context(conn: Connection) -> None:
             self._persist_turn_logs(game_id, state, text, reply, analysis, narration,
                                     events, memories, branch_id, connection=conn)
@@ -688,6 +706,13 @@ class Engine:
         else:
             payload["state"] = self._public_state(state)
         return payload
+
+    def get_diary(self, game_id: str) -> dict[str, Any]:
+        state = self.db.load_state(game_id)
+        if state is None:
+            raise GameNotFound(game_id)
+        pages = diary_rules.entries(state)
+        return {"game_id": game_id, "branch_id": state["branch_id"], "count": len(pages), "entries": pages}
 
     def get_events(self, game_id: str) -> dict[str, Any]:
         state = self.db.load_state(game_id)

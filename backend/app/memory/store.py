@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from sqlite3 import Connection
-from typing import Any
+from typing import Any, Callable
 
 from ..db import Database
 
@@ -49,28 +49,41 @@ def _tokens(text: str) -> set[str]:
 
 def recall(db: Database, game_id: str, query: str, k: int = 6,
            branch_id: str = "main", *, character_id: str = "xuzhi",
-           max_version: int | None = None) -> list[dict[str, Any]]:
+           max_version: int | None = None, kind: str | None = None, exclude_kind: str | None = None,
+           relevant_only: bool = False, text_for_match: Callable[[str], str] = str) -> list[dict[str, Any]]:
     """只召回当前时间线（分支）的记忆，读档后不会看到未来。"""
-    version_filter = " AND (state_version IS NULL OR state_version<=?)" if max_version is not None else ""
+    filters = ""
     params = (game_id, branch_id, character_id)
     if max_version is not None:
+        filters += " AND (state_version IS NULL OR state_version<=?)"
         params += (max_version,)
+    if kind is not None:
+        filters += " AND kind=?"
+        params += (kind,)
+    if exclude_kind is not None:
+        filters += " AND kind<>?"
+        params += (exclude_kind,)
+    limit = "" if relevant_only else " LIMIT 60"
     with db.read() as conn:
         rows = conn.execute(
-            "SELECT kind, content, importance, turn_index, tags_json, source_event_id FROM memories"
+            "SELECT kind, content, importance, turn_index, tags_json, source_event_id, source, state_version, character_id FROM memories"
             " WHERE game_id=? AND branch_id=? AND character_id=?"
-            + version_filter + " ORDER BY importance DESC, id DESC LIMIT 60",
+            + filters + " ORDER BY importance DESC, id DESC" + limit,
             params,
         ).fetchall()
     if not rows:
         return []
 
     q = _tokens(query)
+    if relevant_only:
+        q = {token for token in q if len(token) > 1}
     scored: list[tuple[float, dict[str, Any]]] = []
     for idx, row in enumerate(rows):
         tags = set(json.loads(row["tags_json"] or "[]"))
         content = row["content"]
-        overlap = len(q & _tokens(content))
+        overlap = len(q & _tokens(text_for_match(content)))
+        if relevant_only and not overlap:
+            continue
         tag_hit = len(q & tags)
         # 重要度 > 新近度 > 关键词重叠
         score = overlap * 2.0 + tag_hit * 2.5 + row["importance"] * 0.8 - idx * 0.15
@@ -80,6 +93,9 @@ def recall(db: Database, game_id: str, query: str, k: int = 6,
                 {
                     "kind": row["kind"],
                     "source_event_id": row["source_event_id"],
+                    "source": row["source"],
+                    "state_version": row["state_version"],
+                    "character_id": row["character_id"],
                     "content": content,
                     "importance": row["importance"],
                     "turn_index": row["turn_index"],
@@ -88,7 +104,7 @@ def recall(db: Database, game_id: str, query: str, k: int = 6,
             )
         )
     scored.sort(key=lambda x: -x[0])
-    return [item for score, item in scored[:k] if score > 0]
+    return [item for score, item in scored[:k] if relevant_only or score > 0]
 
 
 def format_for_prompt(memories: list[dict[str, Any]]) -> str:
