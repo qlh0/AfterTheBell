@@ -25,6 +25,10 @@ transform sprite_pos:
     fit "scale-down"
     xysize (1280, 720)
 
+# Old saves can point at a removed screen. Recover their server snapshot even
+# when the saved Ren'Py statement can no longer be resumed.
+define config.load_failed_label = "resume_saved_game"
+
 default persistent.endings_seen = {}
 
 default game_id = None
@@ -186,9 +190,13 @@ label selfcheck_integration:
         selfcheck_shot_name = "teacher"
     call screen chat_ui
     $ atb_selfcheck_note("integration_teacher_ok")
+    $ atb_select_input("xuzhi")
+    $ atb_fill_suggestion("我答应你周五在梧桐树下等你。")
+    $ _key_result = renpy.call_screen("chat_ui", selfcheck_enter=True)
     python:
-        atb_select_input("xuzhi")
-        assert atb_send("我答应你周五在梧桐树下等你。") is None
+        assert _key_result == ("send", "我答应你周五在梧桐树下等你。")
+        atb_selfcheck_note("integration_enter_ok")
+        assert atb_send(_key_result[1]) is None
         assert current_speaker == "xuzhi" and not teacher_active
         atb_render_scene(transition=False)
         assert diary_count == 1 and diary_notice
@@ -329,6 +337,10 @@ label ending_scene:
 
 
 label after_load:
+    jump resume_saved_game
+
+
+label resume_saved_game:
     $ _load_status = atb_after_load()
     if _load_status == "offline":
         call screen backend_down("读取存档需要后端在线才能继续。")

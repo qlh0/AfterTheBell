@@ -91,7 +91,9 @@ def run_route(engine: Engine, route: str, verbose: bool) -> None:
             return
 
     # 剧本用完后继续沉默几轮，让结局自然收束
-    for _ in range(10):
+    state = engine.get_state(game_id, include_internal=True)["state"]
+    remaining = state["budget"]["hard_end_at"] - state["turn_index"]
+    for _ in range(remaining):
         try:
             data = engine.interact(game_id, "嗯。", "req_" + uuid.uuid4().hex[:12])
         except EndingCommitted:

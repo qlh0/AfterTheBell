@@ -43,14 +43,17 @@ screen chat_entry(item):
         text ("{color=#f2c9a2}" + name + "{/color}  " + shown) size 19 color "#eaeff8"
 
 
-screen chat_ui():
+screen chat_ui(selfcheck_enter=False):
     modal True
     zorder 50
 
     if store.input_caret_end:
         timer 0.01 action Function(atb_apply_input_caret)
 
-    if store.selfcheck_mode:
+    if selfcheck_enter and store.selfcheck_mode:
+        timer 0.2 action Function(atb_selfcheck_enter)
+        timer 1.5 action Return(("key_timeout", None))
+    elif store.selfcheck_mode:
         timer 0.8 action [Function(atb_screenshot, store.selfcheck_shot_name), Return(("quit", None))]
 
     if store.log_expanded:

@@ -345,6 +345,11 @@ init -10 python:
         atb_apply_authority(data)
         return None
 
+    def atb_selfcheck_enter():
+        widget = renpy.get_screen("chat_ui").widgets["chat_input"]
+        assert widget.caret_pos == len(widget.content), "input caret did not move to the end"
+        renpy.queue_event("K_RETURN")
+
     def atb_screenshot(name):
         """开发自检用：把当前画面存到 game/ 下，便于核对 UI。"""
         try:
