@@ -1,0 +1,676 @@
+[
+  {
+    "route": "communicate",
+    "expected": "romance",
+    "actual": "romance",
+    "hard_cap": 22,
+    "events": {
+      "used": [
+        "class_choice",
+        "late_explanation",
+        "walk_home",
+        "direct_question",
+        "chenyu_hint",
+        "school_gate_finale"
+      ],
+      "resolved": [
+        {
+          "event_id": "class_choice",
+          "outcome": "discussed_respectfully",
+          "reason": "谈到了分班计划（和之后的相处）"
+        },
+        {
+          "event_id": "late_explanation",
+          "outcome": "clarified",
+          "reason": "玩家说明了原话的含义，且之前的交流建立了足够信任"
+        },
+        {
+          "event_id": "walk_home",
+          "outcome": "walked_and_talked",
+          "reason": "玩家接受同行，而且真的聊到了两个人的事"
+        },
+        {
+          "event_id": "direct_question",
+          "outcome": "deflected",
+          "reason": "玩家没有接这个问题"
+        },
+        {
+          "event_id": "chenyu_hint",
+          "outcome": "suspicion_raised",
+          "reason": "玩家没有回应"
+        },
+        {
+          "event_id": "school_gate_finale",
+          "outcome": "romance",
+          "reason": "该说的已经说得差不多了"
+        }
+      ],
+      "abandoned": []
+    },
+    "series": [
+      {
+        "turn": 0,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 1,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 51,
+        "trust": 47,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 2,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 53,
+        "trust": 49,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 3,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 53,
+        "trust": 52,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 4,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 53,
+        "trust": 57,
+        "respect_for_autonomy": 52
+      },
+      {
+        "turn": 5,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 53,
+        "trust": 63,
+        "respect_for_autonomy": 64
+      },
+      {
+        "turn": 6,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 53,
+        "trust": 65,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 7,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 71,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 8,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 71,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 9,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 71,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 10,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 66,
+        "trust": 75,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 11,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 75,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 12,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 75,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 13,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 74,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 14,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 74,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 15,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 70,
+        "trust": 74,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 16,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 70,
+        "trust": 73,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 17,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 70,
+        "trust": 73,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 18,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 73,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 19,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 73,
+        "respect_for_autonomy": 68
+      },
+      {
+        "turn": 20,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 70,
+        "trust": 73,
+        "respect_for_autonomy": 68
+      }
+    ],
+    "ending_committed": true
+  },
+  {
+    "route": "control",
+    "expected": "friends",
+    "actual": "friends",
+    "hard_cap": 22,
+    "events": {
+      "used": [
+        "class_choice",
+        "late_explanation",
+        "walk_home",
+        "direct_question",
+        "old_note",
+        "unfinished_conversation",
+        "school_gate_finale"
+      ],
+      "resolved": [
+        {
+          "event_id": "class_choice",
+          "outcome": "topic_avoided",
+          "reason": "只提了分班，没有真正讨论计划与未来"
+        },
+        {
+          "event_id": "late_explanation",
+          "outcome": "clarified",
+          "reason": "玩家说明了原话的含义，且之前的交流建立了足够信任"
+        },
+        {
+          "event_id": "walk_home",
+          "outcome": "walked_and_talked",
+          "reason": "玩家接受同行，而且真的聊到了两个人的事"
+        },
+        {
+          "event_id": "direct_question",
+          "outcome": "deflected",
+          "reason": "玩家没有接这个问题"
+        },
+        {
+          "event_id": "old_note",
+          "outcome": "topic_avoided",
+          "reason": "玩家没有接旧便签的话题"
+        },
+        {
+          "event_id": "unfinished_conversation",
+          "outcome": "avoided",
+          "reason": "两个人都没有再往下说"
+        },
+        {
+          "event_id": "school_gate_finale",
+          "outcome": "friends",
+          "reason": "该说的已经说得差不多了"
+        }
+      ],
+      "abandoned": []
+    },
+    "series": [
+      {
+        "turn": 0,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 1,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 42,
+        "respect_for_autonomy": 43
+      },
+      {
+        "turn": 2,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 39,
+        "respect_for_autonomy": 36
+      },
+      {
+        "turn": 3,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 51,
+        "trust": 42,
+        "respect_for_autonomy": 36
+      },
+      {
+        "turn": 4,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 51,
+        "trust": 45,
+        "respect_for_autonomy": 36
+      },
+      {
+        "turn": 5,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 51,
+        "trust": 50,
+        "respect_for_autonomy": 39
+      },
+      {
+        "turn": 6,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 51,
+        "trust": 50,
+        "respect_for_autonomy": 39
+      },
+      {
+        "turn": 7,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 55,
+        "trust": 58,
+        "respect_for_autonomy": 43
+      },
+      {
+        "turn": 8,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 55,
+        "trust": 58,
+        "respect_for_autonomy": 43
+      },
+      {
+        "turn": 9,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 55,
+        "trust": 58,
+        "respect_for_autonomy": 43
+      },
+      {
+        "turn": 10,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 59,
+        "trust": 64,
+        "respect_for_autonomy": 47
+      },
+      {
+        "turn": 11,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 70,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 12,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 70,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 13,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 14,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 61,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 15,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 61,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 16,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 17,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 18,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 19,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 20,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 21,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      },
+      {
+        "turn": 22,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 69,
+        "respect_for_autonomy": 51
+      }
+    ],
+    "ending_committed": true
+  },
+  {
+    "route": "avoid",
+    "expected": "missed",
+    "actual": "missed",
+    "hard_cap": 22,
+    "events": {
+      "used": [
+        "walk_home",
+        "school_gate_finale"
+      ],
+      "resolved": [
+        {
+          "event_id": "walk_home",
+          "outcome": "walked_together",
+          "reason": "玩家明确接受同行"
+        },
+        {
+          "event_id": "school_gate_finale",
+          "outcome": "missed",
+          "reason": "该说的已经说得差不多了"
+        }
+      ],
+      "abandoned": []
+    },
+    "series": [
+      {
+        "turn": 0,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 1,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 2,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 3,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 50,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 4,
+        "day": 1,
+        "scene": "classroom",
+        "affection": 51,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 5,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 52,
+        "trust": 45,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 6,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 56,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 7,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 56,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 8,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 56,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 9,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 56,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 10,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 57,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 11,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 58,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 12,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 59,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 13,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 59,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 14,
+        "day": 1,
+        "scene": "school_gate",
+        "affection": 59,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 15,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 59,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 16,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 60,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 17,
+        "day": 2,
+        "scene": "classroom",
+        "affection": 61,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 18,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 19,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 20,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 21,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 62,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      },
+      {
+        "turn": 22,
+        "day": 2,
+        "scene": "school_gate",
+        "affection": 63,
+        "trust": 48,
+        "respect_for_autonomy": 50
+      }
+    ],
+    "ending_committed": true
+  }
+]

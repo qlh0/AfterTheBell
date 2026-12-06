@@ -1,0 +1,102 @@
+[
+  {
+    "marker": "紫色风铃",
+    "check": "teacher_recall_before_restore",
+    "passed": true
+  },
+  {
+    "marker": "紫色风铃",
+    "check": "xuzhi_recall_excludes_teacher",
+    "passed": true
+  },
+  {
+    "marker": "紫色风铃",
+    "check": "restore_isolates_future",
+    "passed": true
+  },
+  {
+    "marker": "紫色风铃",
+    "check": "restore_preserves_prior_note",
+    "passed": true
+  },
+  {
+    "marker": "黑色书签",
+    "check": "teacher_recall_before_restore",
+    "passed": true
+  },
+  {
+    "marker": "黑色书签",
+    "check": "xuzhi_recall_excludes_teacher",
+    "passed": true
+  },
+  {
+    "marker": "黑色书签",
+    "check": "restore_isolates_future",
+    "passed": true
+  },
+  {
+    "marker": "黑色书签",
+    "check": "restore_preserves_prior_note",
+    "passed": true
+  },
+  {
+    "marker": "蓝色纸船",
+    "check": "teacher_recall_before_restore",
+    "passed": true
+  },
+  {
+    "marker": "蓝色纸船",
+    "check": "xuzhi_recall_excludes_teacher",
+    "passed": true
+  },
+  {
+    "marker": "蓝色纸船",
+    "check": "restore_isolates_future",
+    "passed": true
+  },
+  {
+    "marker": "蓝色纸船",
+    "check": "restore_preserves_prior_note",
+    "passed": true
+  },
+  {
+    "marker": "白色钥匙",
+    "check": "teacher_recall_before_restore",
+    "passed": true
+  },
+  {
+    "marker": "白色钥匙",
+    "check": "xuzhi_recall_excludes_teacher",
+    "passed": true
+  },
+  {
+    "marker": "白色钥匙",
+    "check": "restore_isolates_future",
+    "passed": true
+  },
+  {
+    "marker": "白色钥匙",
+    "check": "restore_preserves_prior_note",
+    "passed": true
+  },
+  {
+    "marker": "黄色羽毛",
+    "check": "teacher_recall_before_restore",
+    "passed": true
+  },
+  {
+    "marker": "黄色羽毛",
+    "check": "xuzhi_recall_excludes_teacher",
+    "passed": true
+  },
+  {
+    "marker": "黄色羽毛",
+    "check": "restore_isolates_future",
+    "passed": true
+  },
+  {
+    "marker": "黄色羽毛",
+    "check": "restore_preserves_prior_note",
+    "passed": true
+  }
+]

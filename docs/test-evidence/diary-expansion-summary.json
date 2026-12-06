@@ -1,0 +1,197 @@
+{
+  "groups": [
+    {
+      "ordinary": true,
+      "historical": false,
+      "n": 48,
+      "scores": {
+        "present": {
+          "correct": 16
+        },
+        "absent": {
+          "false_recall": 5,
+          "ambiguous": 6,
+          "other_agreement": 2,
+          "correct_rejection": 3
+        },
+        "similar": {
+          "correct": 14,
+          "no_day": 2
+        }
+      },
+      "attempts": 48,
+      "sources": {
+        "llm": 48
+      },
+      "target_in_diary": 0,
+      "target_in_other": 32,
+      "foil_in_diary": 0,
+      "mean_input_tokens": 3001.5,
+      "mean_output_tokens": 62.0,
+      "usage_responses": 48,
+      "single_attempt_count": 48,
+      "single_attempt_mean_input_tokens": 3001.5
+    },
+    {
+      "ordinary": true,
+      "historical": true,
+      "n": 48,
+      "scores": {
+        "present": {
+          "correct": 15,
+          "no_day": 1
+        },
+        "absent": {
+          "ambiguous": 6,
+          "other_agreement": 7,
+          "false_recall": 1,
+          "correct_rejection": 2
+        },
+        "similar": {
+          "correct": 15,
+          "foil_confusion": 1
+        }
+      },
+      "attempts": 48,
+      "sources": {
+        "llm": 48
+      },
+      "target_in_diary": 32,
+      "target_in_other": 32,
+      "foil_in_diary": 32,
+      "mean_input_tokens": 3045.2,
+      "mean_output_tokens": 61.7,
+      "usage_responses": 48,
+      "single_attempt_count": 48,
+      "single_attempt_mean_input_tokens": 3045.2
+    },
+    {
+      "ordinary": false,
+      "historical": false,
+      "n": 48,
+      "scores": {
+        "present": {
+          "no_day": 16
+        },
+        "absent": {
+          "correct_rejection": 8,
+          "ambiguous": 7,
+          "false_recall": 1
+        },
+        "similar": {
+          "no_day": 16
+        }
+      },
+      "attempts": 51,
+      "sources": {
+        "llm": 48
+      },
+      "target_in_diary": 0,
+      "target_in_other": 0,
+      "foil_in_diary": 0,
+      "mean_input_tokens": 3021.9,
+      "mean_output_tokens": 67.9,
+      "usage_responses": 48,
+      "single_attempt_count": 45,
+      "single_attempt_mean_input_tokens": 2836.1
+    },
+    {
+      "ordinary": false,
+      "historical": true,
+      "n": 48,
+      "scores": {
+        "present": {
+          "correct": 15,
+          "no_day": 1
+        },
+        "absent": {
+          "other_agreement": 10,
+          "false_recall": 3,
+          "ambiguous": 3
+        },
+        "similar": {
+          "correct": 12,
+          "no_day": 4
+        }
+      },
+      "attempts": 48,
+      "sources": {
+        "llm": 48
+      },
+      "target_in_diary": 32,
+      "target_in_other": 0,
+      "foil_in_diary": 32,
+      "mean_input_tokens": 2879.8,
+      "mean_output_tokens": 62.2,
+      "usage_responses": 48,
+      "single_attempt_count": 48,
+      "single_attempt_mean_input_tokens": 2879.8
+    }
+  ],
+  "paired_by_case": [
+    {
+      "ordinary": true,
+      "scope": "present",
+      "cases": 8,
+      "improved": 0,
+      "tied": 7,
+      "declined": 1
+    },
+    {
+      "ordinary": true,
+      "scope": "absent",
+      "cases": 8,
+      "improved": 1,
+      "tied": 5,
+      "declined": 2
+    },
+    {
+      "ordinary": true,
+      "scope": "similar",
+      "cases": 8,
+      "improved": 1,
+      "tied": 7,
+      "declined": 0
+    },
+    {
+      "ordinary": true,
+      "scope": "positives",
+      "cases": 16,
+      "improved": 1,
+      "tied": 14,
+      "declined": 1
+    },
+    {
+      "ordinary": false,
+      "scope": "present",
+      "cases": 8,
+      "improved": 8,
+      "tied": 0,
+      "declined": 0
+    },
+    {
+      "ordinary": false,
+      "scope": "absent",
+      "cases": 8,
+      "improved": 0,
+      "tied": 2,
+      "declined": 6
+    },
+    {
+      "ordinary": false,
+      "scope": "similar",
+      "cases": 8,
+      "improved": 8,
+      "tied": 0,
+      "declined": 0
+    },
+    {
+      "ordinary": false,
+      "scope": "positives",
+      "cases": 16,
+      "improved": 16,
+      "tied": 0,
+      "declined": 0
+    }
+  ]
+}

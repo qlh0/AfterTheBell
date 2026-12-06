@@ -1,0 +1,10 @@
+﻿Ren'Py 8.6.0.26111403 lint report, generated at: Sun Dec  6 15:51:13 2026
+
+
+Statistics:
+
+The game contains 0 menus, 13 images, and 33 screens.
+
+
+Lint is not a substitute for thorough testing. Remember to update Ren'Py
+before releasing. New releases fix bugs and improve compatibility.

@@ -1,0 +1,36 @@
+boot=True
+bg_images=bg classroom,bg corridor,bg library,bg school_gate,bg shop
+start_err=None
+game_id=demo_ddc234c4
+start_screen_ok res=('quit', None)
+send_err=None turn=1 version=1
+suggestions_filtered 3->2
+screen_ok res=('quit', None)
+advance_err=None scene=school_gate sprite=xuzhi_normal
+advance2_err=None pending_day_break='第二天'
+chat_log=10 suggestions=2
+screen2_ok res=('quit', None)
+log_screen_ok res=('quit', None)
+scene_tour_ok
+day_deferred day=1 scene=shop pending='第二天'
+day_committed day=2 scene=classroom
+day_transition_apply_ok
+day_opening=第二天放学后，教室里只剩下你们两个。
+day_break_ok res=True
+ending_begin
+ending_romance_ok res=True
+ending_friends_ok res=True
+ending_missed_ok res=True
+integration_retry_ok
+integration_prop_ok
+integration_teacher_ok
+integration_enter_ok
+integration_diary_ok
+integration_restore_ok
+integration_day_two_ok
+integration_ending_ok id=missed turn=22
+integration_teacher_handoff_ok
+integration_dual_inputs_ok
+integration_suggestion_layout_ok
+integration_campus_travel_ok
+done

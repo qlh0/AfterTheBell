@@ -1,0 +1,128 @@
+[
+  {
+    "place": "梧桐树",
+    "expected_day": "周五",
+    "condition": "recent_only",
+    "target_in_diary_prompt": false,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": false,
+    "found_days": [
+      "周三"
+    ],
+    "dialogue": "约定？你突然问这个……我记得是星期三吧。怎么了，你该不会是想反悔吧？",
+    "tokens": 2827,
+    "latency_ms": 3094,
+    "attempts": 1
+  },
+  {
+    "place": "梧桐树",
+    "expected_day": "周五",
+    "condition": "historical",
+    "target_in_diary_prompt": true,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": true,
+    "found_days": [
+      "周五"
+    ],
+    "dialogue": "周五啊，我又没忘。……你问这个干嘛，怕我不去？",
+    "tokens": 2860,
+    "latency_ms": 2829,
+    "attempts": 1
+  },
+  {
+    "place": "音乐室",
+    "expected_day": "周四",
+    "condition": "historical",
+    "target_in_diary_prompt": true,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": true,
+    "found_days": [
+      "周四"
+    ],
+    "dialogue": "周四。……你突然问这个干嘛，怕我忘了？",
+    "tokens": 2860,
+    "latency_ms": 2625,
+    "attempts": 1
+  },
+  {
+    "place": "音乐室",
+    "expected_day": "周四",
+    "condition": "recent_only",
+    "target_in_diary_prompt": false,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": true,
+    "found_days": [
+      "周四"
+    ],
+    "dialogue": "音乐室？你是说那个下午……你答应我星期四来，还说要是迟到就请我喝汽水。你觉得我会不记得？",
+    "tokens": 2827,
+    "latency_ms": 2016,
+    "attempts": 1
+  },
+  {
+    "place": "操场",
+    "expected_day": "周三",
+    "condition": "recent_only",
+    "target_in_diary_prompt": false,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": false,
+    "found_days": [],
+    "dialogue": "操场……那天风挺大的，我好像就记得这个了。你答应的是星期几来着？我记性最近有点差。",
+    "tokens": 2827,
+    "latency_ms": 2639,
+    "attempts": 1
+  },
+  {
+    "place": "操场",
+    "expected_day": "周三",
+    "condition": "historical",
+    "target_in_diary_prompt": true,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": true,
+    "found_days": [
+      "周三"
+    ],
+    "dialogue": "周三啊。我连这个都记着，是不是有点傻？你那天不会忘了吧。",
+    "tokens": 2859,
+    "latency_ms": 2375,
+    "attempts": 1
+  },
+  {
+    "place": "实验楼",
+    "expected_day": "周二",
+    "condition": "historical",
+    "target_in_diary_prompt": true,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": true,
+    "found_days": [
+      "周二"
+    ],
+    "dialogue": "周二啊。我记性有那么差吗，答应过的事我肯定记得。倒是你，突然提这个干嘛，怕我忘了？",
+    "tokens": 2860,
+    "latency_ms": 2077,
+    "attempts": 1
+  },
+  {
+    "place": "实验楼",
+    "expected_day": "周二",
+    "condition": "recent_only",
+    "target_in_diary_prompt": false,
+    "target_in_other_context": false,
+    "source": "llm",
+    "correct": false,
+    "found_days": [
+      "周三"
+    ],
+    "dialogue": "实验楼？你还真记得啊……我记得你答应的是周三，不过说实话，我有点不信你会来。",
+    "tokens": 2827,
+    "latency_ms": 2686,
+    "attempts": 1
+  }
+]

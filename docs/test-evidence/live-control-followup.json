@@ -1,0 +1,261 @@
+{
+  "hard_cap": 22,
+  "turns": [
+    {
+      "turn": 1,
+      "ending": null,
+      "state_version": 1,
+      "scene": "classroom",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2492.29
+    },
+    {
+      "turn": 2,
+      "ending": null,
+      "state_version": 2,
+      "scene": "classroom",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 4047.9
+    },
+    {
+      "turn": 3,
+      "ending": null,
+      "state_version": 3,
+      "scene": "classroom",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 4099.99
+    },
+    {
+      "turn": 4,
+      "ending": null,
+      "state_version": 4,
+      "scene": "classroom",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 3563.26
+    },
+    {
+      "turn": 5,
+      "ending": null,
+      "state_version": 5,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 3900.42
+    },
+    {
+      "turn": 6,
+      "ending": null,
+      "state_version": 6,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2455.22
+    },
+    {
+      "turn": 7,
+      "ending": null,
+      "state_version": 7,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2713.34
+    },
+    {
+      "turn": 8,
+      "ending": null,
+      "state_version": 8,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 3176.66
+    },
+    {
+      "turn": 9,
+      "ending": null,
+      "state_version": 9,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2901.26
+    },
+    {
+      "turn": 10,
+      "ending": null,
+      "state_version": 10,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2510.19
+    },
+    {
+      "turn": 11,
+      "ending": null,
+      "state_version": 11,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2880.95
+    },
+    {
+      "turn": 12,
+      "ending": null,
+      "state_version": 12,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2460.44
+    },
+    {
+      "turn": 13,
+      "ending": null,
+      "state_version": 13,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2725.55
+    },
+    {
+      "turn": 14,
+      "ending": null,
+      "state_version": 14,
+      "scene": "school_gate",
+      "day": 1,
+      "phase": "none",
+      "elapsed_ms": 2490.32
+    },
+    {
+      "turn": 15,
+      "ending": null,
+      "state_version": 15,
+      "scene": "classroom",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 2612.64
+    },
+    {
+      "turn": 16,
+      "ending": null,
+      "state_version": 16,
+      "scene": "classroom",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 5126.0
+    },
+    {
+      "turn": 17,
+      "ending": null,
+      "state_version": 17,
+      "scene": "classroom",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 2687.98
+    },
+    {
+      "turn": 18,
+      "ending": null,
+      "state_version": 18,
+      "scene": "school_gate",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 3154.5
+    },
+    {
+      "turn": 19,
+      "ending": null,
+      "state_version": 19,
+      "scene": "school_gate",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 2869.88
+    },
+    {
+      "turn": 20,
+      "ending": null,
+      "state_version": 20,
+      "scene": "school_gate",
+      "day": 2,
+      "phase": "none",
+      "elapsed_ms": 4191.05
+    },
+    {
+      "turn": 21,
+      "ending": null,
+      "state_version": 21,
+      "scene": "school_gate",
+      "day": 2,
+      "phase": "prepared",
+      "elapsed_ms": 3893.28
+    },
+    {
+      "turn": 22,
+      "ending": "friends",
+      "state_version": 22,
+      "scene": "school_gate",
+      "day": 2,
+      "phase": "committed",
+      "elapsed_ms": 4489.57
+    }
+  ],
+  "metrics": {
+    "game_id": "demo_1746a511",
+    "by_purpose": {
+      "character": {
+        "calls": 22,
+        "failures": 0,
+        "prompt_tokens": 68628,
+        "completion_tokens": 1593,
+        "errors": {},
+        "avg_latency_ms": 3106.5,
+        "p50_latency_ms": 2842,
+        "p95_latency_ms": 4141,
+        "max_latency_ms": 4407
+      },
+      "visual": {
+        "calls": 1,
+        "failures": 0,
+        "prompt_tokens": 240,
+        "completion_tokens": 10,
+        "errors": {},
+        "avg_latency_ms": 1811.0,
+        "p50_latency_ms": 1811,
+        "p95_latency_ms": 1811,
+        "max_latency_ms": 1811
+      }
+    },
+    "totals": {
+      "calls": 23,
+      "failures": 0,
+      "prompt_tokens": 68868,
+      "completion_tokens": 1603
+    },
+    "errors": {},
+    "session": {
+      "branch_id": "main",
+      "scene": "school_gate",
+      "turn_index": 22,
+      "meaningful_turns": 11,
+      "progress": 11,
+      "budget": {
+        "max_meaningful_turns": 19,
+        "soft_end_at": 18,
+        "hard_end_at": 22
+      },
+      "ending_phase": "committed",
+      "ending_id": "friends",
+      "used_storylets": [
+        "class_choice",
+        "late_explanation",
+        "walk_home",
+        "direct_question",
+        "unfinished_conversation",
+        "school_gate_finale"
+      ],
+      "active_storylet": null,
+      "scheduled_storylet": null
+    }
+  }
+}
