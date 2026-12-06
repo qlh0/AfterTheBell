@@ -6,6 +6,8 @@
 
 ## 1. 游戏概览
 
+![《那天放学后》游戏截图，展示许栀、对话框和行动输入框](docs/images/gameplay-screenshot.png)
+
 《那天放学后》是一部可用自然语言互动的校园视觉小说。故事发生在两天的放学后，围绕许栀的疏远、走廊里被误解的一句话，以及分班后两人打算怎样相处展开。
 
 - **自由对话与探索。** 同一界面可以给许栀或老师发消息，也可以输入行动，调查教室里的线索或前往校园其他地点。
@@ -13,9 +15,20 @@
 - **三维关系与三种结局。** 好感、信任和对自主性的尊重会随互动改变。服务端结合关系、剧情事实和双方意愿判定恋爱、朋友或错过结局。
 - **便签与时间线。** 许栀会记录值得保留的原话，之后可以问她是否还记得。恢复较早的存档会创建新的时间线，存档点之后的事件和记忆留在原分支。
 
-具体操作见[怎么玩](#8-怎么玩)，安装方法见[Windows 快速开始](#4-快速开始windows)和[macOS 快速开始](#5-快速开始macos)。
+具体操作见[怎么玩](#2-怎么玩)，安装方法见[Windows 快速开始](#5-快速开始windows)和[macOS 快速开始](#6-快速开始macos)。
 
-## 2. 技术栈与架构
+## 2. 怎么玩
+
+1. **说话。** 在对话框输入内容，点击「发送」或按 `Enter`。可以关心许栀、澄清误会，或者聊聊分班的打算。
+2. **行动。** 点击同一面板中的行动框，输入「调查抽屉」「翻开笔记本」「查看分班表」等动作。每个输入框下方最多有四条建议，点击可填入并修改。按 `Enter` 提交当前输入框。
+3. **前往其他地点。** 教室、走廊和图书馆之间可以用「去走廊」「去图书馆」「回教室」往返。在校门口可以尝试「去小卖部」。事件尚未结束时，游戏会按当前情节提示先完成相应事项。
+4. **找老师。** 在放学后的教室或校门口输入「找老师」。聊完可以点「去找许栀」，这一步不消耗回合。若剧情自动交接，先读完老师的最后一句，再点「继续」切换。
+5. **查阅记录。** 右上角可打开「便签本」或「聊天记录」。可询问许栀记下了什么，也可以按 `Esc` 打开菜单存档。
+6. **推进剧情。** 「推进时间」沿主线经过第一天教室、第一天校门口、第二天教室、第二天校门口。关键节点也可自动推进。默认剧情配置在第 22 回合内收束，「结束本局」可提前返回标题。
+
+---
+
+## 3. 技术栈与架构
 
 | 层 | 实现 |
 |---|---|
@@ -36,7 +49,7 @@ Ren'Py ── HTTP/JSON ──▶ FastAPI ──▶ 回合引擎与规则
 
 ---
 
-## 3. 环境要求
+## 4. 环境要求
 
 | 依赖 | 版本 / 说明 | 必须 |
 |---|---|---|
@@ -50,9 +63,9 @@ Ren'Py ── HTTP/JSON ──▶ FastAPI ──▶ 回合引擎与规则
 
 ---
 
-## 4. 快速开始（Windows）
+## 5. 快速开始（Windows）
 
-### 4.1 安装 Ren'Py 8.6 SDK
+### 5.1 安装 Ren'Py 8.6 SDK
 
 1. 打开 <https://www.renpy.org/latest.html>，下载 **Ren'Py 8.6** 的 SDK；
 2. 解压到一个固定目录，例如 `C:\renpy-8.6.0-sdk`；
@@ -64,11 +77,11 @@ setx RENPY_HOME "C:\renpy-8.6.0-sdk"
 
 > 启动器也会自动搜索 `Downloads`、用户目录、`C:`、`D:` 下的 `renpy-*` 目录；找不到时再手动设置 `RENPY_HOME`。
 
-### 4.2 安装 Python 3.12
+### 5.2 安装 Python 3.12
 
 从 <https://www.python.org/downloads/> 安装 Python 3.12，安装时勾选 **Add python.exe to PATH**。
 
-### 4.3 拉取并初始化
+### 5.3 拉取并初始化
 
 ```bat
 git clone https://github.com/qlh0/AfterTheBell.git
@@ -78,7 +91,7 @@ setup.bat
 
 `setup.bat` 会创建 `.venv` 并安装 `backend/requirements.txt`。
 
-### 4.4 配置 API Key（必填）
+### 5.4 配置 API Key（必填）
 
 ```bat
 copy .env.example .env
@@ -94,7 +107,7 @@ LLM_API_KEY=sk-你的真实Key
 
 > `.env` 已被 `.gitignore` 忽略，不会提交；不要把它发给别人。
 
-### 4.5 启动
+### 5.5 启动
 
 ```bat
 run_dev.bat
@@ -109,9 +122,9 @@ run_dev.bat
 
 ---
 
-## 5. 快速开始（macOS）
+## 6. 快速开始（macOS）
 
-### 5.1 安装 Ren'Py 8.6 SDK
+### 6.1 安装 Ren'Py 8.6 SDK
 
 从 <https://www.renpy.org/latest.html> 下载 macOS 版 SDK，解压/安装到例如 `~/renpy-8.6.0-sdk`，然后：
 
@@ -121,14 +134,14 @@ export RENPY_HOME="$HOME/renpy-8.6.0-sdk"
 
 建议写入 `~/.zshrc` 持久化。
 
-### 5.2 安装 Python 3.12
+### 6.2 安装 Python 3.12
 
 ```bash
 brew install python@3.12
 # 或者从 https://www.python.org/downloads/ 安装
 ```
 
-### 5.3 拉取并初始化
+### 6.3 拉取并初始化
 
 ```bash
 git clone https://github.com/qlh0/AfterTheBell.git
@@ -137,14 +150,14 @@ chmod +x setup.command run_dev.command run_backend.command
 ./setup.command
 ```
 
-### 5.4 配置 Key
+### 6.4 配置 Key
 
 ```bash
 cp .env.example .env
 ${EDITOR:-nano} .env    # 填 LLM_API_KEY
 ```
 
-### 5.5 启动
+### 6.5 启动
 
 ```bash
 ./run_dev.command
@@ -156,7 +169,7 @@ ${EDITOR:-nano} .env    # 填 LLM_API_KEY
 
 ---
 
-## 6. 手动启动（不用一键脚本）
+## 7. 手动启动（不用一键脚本）
 
 ### Windows
 
@@ -182,7 +195,7 @@ ${EDITOR:-nano} .env    # 填 LLM_API_KEY
 
 ---
 
-## 7. 配置项（`.env`）
+## 8. 配置项（`.env`）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
@@ -204,119 +217,13 @@ ${EDITOR:-nano} .env    # 填 LLM_API_KEY
 
 ---
 
-## 8. 怎么玩
+## 9. 测试
 
-1. **说话。** 在对话框输入内容，点击「发送」或按 `Enter`。可以关心许栀、澄清误会，或者聊聊分班的打算。
-2. **行动。** 点击同一面板中的行动框，输入「调查抽屉」「翻开笔记本」「查看分班表」等动作。每个输入框下方最多有四条建议，点击可填入并修改。按 `Enter` 提交当前输入框。
-3. **前往其他地点。** 教室、走廊和图书馆之间可以用「去走廊」「去图书馆」「回教室」往返。在校门口可以尝试「去小卖部」。事件尚未结束时，游戏会按当前情节提示先完成相应事项。
-4. **找老师。** 在放学后的教室或校门口输入「找老师」。聊完可以点「去找许栀」，这一步不消耗回合。若剧情自动交接，先读完老师的最后一句，再点「继续」切换。
-5. **查阅记录。** 右上角可打开「便签本」或「聊天记录」。可询问许栀记下了什么，也可以按 `Esc` 打开菜单存档。
-6. **推进剧情。** 「推进时间」沿主线经过第一天教室、第一天校门口、第二天教室、第二天校门口。关键节点也可自动推进。默认剧情配置在第 22 回合内收束，「结束本局」可提前返回标题。
+项目使用 pytest 验证剧情、校园探索、角色记忆和存档恢复，并提供 Ren’Py 客户端自检。[测试报告](docs/test-evidence/AfterTheBell_测试方法与结果.md)收录自动化回归和脚本驱动的真实模型实验。
 
 ---
 
-## 9. 项目结构
-
-```text
-AfterTheBell/
-├─ game/                    Ren'Py 客户端
-│  ├─ script.rpy            入口、主循环、存档
-│  ├─ chat_screen.rpy       对话/旁白面板、聊天记录、结局卡
-│  ├─ ai_client.rpy         HTTP 客户端、状态同步
-│  └─ images/ gui/ fonts/   美术与字体
-├─ backend/
-│  ├─ app/
-│  │  ├─ main.py            FastAPI 入口
-│  │  ├─ engine.py          单回合编排
-│  │  ├─ db.py              SQLite 访问与迁移
-│  │  ├─ records.py         对局记录
-│  │  ├─ agents/            角色 Agent、prompt、mock/LLM
-│  │  ├─ memory/            角色记忆检索和知识边界
-│  │  ├─ narrative/         storylet、调度、导演
-│  │  └─ rules/             语义、动作、事实、结局、线索
-│  ├─ data/                 运行时数据库/记录（gitignored）
-│  └─ requirements.txt
-├─ content/                 storylets、goals、endings、角色设定
-├─ tests/                   pytest
-├─ tools/                   dev.py / setup_env.py / play.py / ablation.py
-├─ docs/                    设计、验收、测试报告与实验数据
-├─ setup.bat / setup.command
-└─ run_dev.bat / run_dev.command
-```
-
----
-
-## 10. 测试
-
-```bat
-:: Windows
-.venv\Scripts\python.exe -m pytest -q
-
-:: macOS / Linux
-.venv/bin/python -m pytest -q
-```
-
-pytest 使用 mock 模式，不消耗模型 Token。它覆盖两天主线、校内探索、三种结局、角色知识边界、事件证据、便签召回、按版本读档，以及事务和并发重试。
-
-真实模型可以通过 `tools/play.py --route communicate` 运行固定路线，另有 `control` 和 `avoid` 两条路线。实验使用本地配置的模型 API Key。
-
-[测试方法与结果](docs/test-evidence/AfterTheBell_测试方法与结果.md)记录了 225 项自动化回归、客户端自检和真实模型实验。实验目录含运行脚本、合成输入、公开的逐次回答及汇总数据。真实模型对照的输入由脚本提供。
-
-### 客户端自检（可选）
-
-```powershell
-$env:ATB_SELFCHECK = "1"
-# 启动后端后运行 Ren'Py
-renpy.exe .
-Get-Content game\selfcheck.txt
-```
-
-自检会检查启动、对话、场景、行动重试、老师、道具、便签、历史恢复、跨天和实际结局，并截图保存到 `game/shot_*.png`。
-
----
-
-## 11. 内容怎么改
-
-| 文件 | 内容 |
-|---|---|
-| `content/storylets.json` | 事件、前置条件、可能的走向、背景旁白 |
-| `content/narrative_goals.json` | 叙事目标与 `progress_if` / `done_if` 谓词 |
-| `content/endings.json` | 三种结局的门槛与文本 |
-| `content/characters.json` | 角色人设、说话方式、秘密 |
-| `content/prompts/` | 角色 system prompt |
-
-改完先跑 `pytest`，再用 `tools/play.py` 跑三条路线。
-
----
-
-## 12. API 与对局记录
-
-常用接口：
-
-```text
-POST /game/start
-POST /game/{id}/interact
-POST /game/{id}/advance
-GET  /game/{id}/state
-GET  /game/{id}/diary
-GET  /game/{id}/events
-GET  /game/{id}/metrics
-GET  /game/{id}/record
-GET  /records
-POST /game/{id}/restore/{version}
-```
-
-旧客户端继续发送 `text`、`request_id` 和可选的 `expected_state_version`。默认发言对象是许栀。`mode` 可选 `dialogue`、`xuzhi`、`action` 或 `teacher`，最后一项用于已经开始的师生对话。交互响应包括说话者、道具和便签更新。状态接口可带 `include_history=true` 获取当前时间线的最近历史。详见 [交互、记忆与存档](docs/INTERACTION_AND_SAVES.md)。
-
-结局后记录会写到：
-
-- SQLite `game_records` 表；
-- `backend/data/records/<game>_<branch>.json`
-- `backend/data/records/<game>_<branch>.md`（含完整对话，适合复盘）
-
----
-
-## 13. 常见问题
+## 10. 常见问题
 
 **Q：启动时提示“未配置 LLM_API_KEY”**
 复制 `.env.example` 为 `.env`，填入 DeepSeek Key；确认没有多余引号/空格。
@@ -344,20 +251,20 @@ Key 无效或额度不足；到 DeepSeek 控制台检查。API 失败时角色�
 
 ---
 
-## 14. 已知限制
+## 11. 已知限制
 
 - 本版覆盖两天剧情，许栀与老师可以对话，结局有恋爱、朋友和错过三种。
 - 行动首先匹配本地规则，模糊输入可由模型分类。语义和认知规则是启发式，长复句或反讽可能漏判；
 - 上下文窗口较短（最近若干条流水 + 记忆），长局靠 facts/记忆延续；
 - 模型同步调用，关键回合的等待时间取决于服务响应及当轮调用次数。
-- 没有流式输出、语音、移动端/Web；
+- 当前桌面版采用整段回复，尚无移动端和网页版。
 - 真实模型输出有随机性。历史便签可补充旧约定，也可能召回与当前问题相似的另一条约定。
 
-## 15. 许可
+## 12. 许可
 
 仓库暂未附带 LICENSE 文件。如果你希望以 MIT / Apache-2.0 等方式开源，请补充 `LICENSE` 并在 GitHub 的 About 里选择对应许可。
 
-## 16. 致谢
+## 13. 致谢
 
 - [Ren'Py](https://www.renpy.org/)：视觉小说引擎
 - [FastAPI](https://fastapi.tiangolo.com/) / [Pydantic](https://docs.pydantic.dev/)
