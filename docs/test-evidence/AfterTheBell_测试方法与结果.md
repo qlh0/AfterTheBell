@@ -1,6 +1,6 @@
 # 《那天放学后》测试方法与结果
 
-测试日期 2026 年 12 月 6 日（北京时间）。被测版本为 `integration/exploration-diary` 分支的 `f4a1f1dfa093872b3e30cf09cdefb16f47e7db23`。在 Windows、本地 Python 3.12.2 和 Ren’Py 8.6.0 环境执行。自动化实验使用合成输入和隔离的 SQLite 数据库。真实模型组调用本地配置的 `deepseek-chat`，角色温度 0.85，导演温度 0.4。
+测试日期 2026 年 12 月 6 日（北京时间）。被测版本为 `integration/exploration-diary` 分支的 [`f4a1f1dfa093872b3e30cf09cdefb16f47e7db23`](https://github.com/qlh0/AfterTheBell/commit/f4a1f1dfa093872b3e30cf09cdefb16f47e7db23)。在 Windows、本地 Python 3.12.2 和 Ren’Py 8.6.0 环境执行。自动化实验使用合成输入和隔离的 SQLite 数据库。真实模型组调用本地配置的 `deepseek-chat`，角色温度 0.85，导演温度 0.4。
 
 ## 1. 测试问题与指标
 
@@ -177,11 +177,11 @@ $env:ATB_DATA_DIR = Join-Path $evidence 'live-runtime'
 .\.venv\Scripts\python.exe "$evidence\run_experiments.py" "$PWD" --live-control-followup
 ```
 
-- [pytest 结果](pytest.xml)、[Ren’Py lint](renpy-lint.txt)、[客户端自检日志](renpy-selfcheck.txt)
-- [行动矩阵](action-matrix.json)、[三维关系逐回合数据](route-trajectories.json)、[角色与时间线检查](timeline-matrix.json)
-- [保留普通记忆的模型结果](live-memory.json)、[隔离普通记忆的模型结果](live-memory-isolated.json)
-- [扩样实验脚本](run_diary_expansion.py)、[逐次模型回答](diary-expansion-raw.jsonl)
-- [扩样判分记录](diary-expansion-review.json)、[扩样汇总数据](diary-expansion-summary.json)、[汇总脚本](summarize_diary_expansion.py)
-- [续跑至第 22 回合的逐轮数据](live-control-followup.json)
-- [剧情配置对照第一轮](live-ablation-run1.md)、[第二轮](live-ablation.md)
-- [测试执行脚本](run_experiments.py)、[客户端自检启动脚本](run_client.py)
+- [pytest 结果](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/pytest.xml)、[Ren’Py lint](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/renpy-lint.txt)、[客户端自检日志](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/renpy-selfcheck.txt)
+- [行动矩阵](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/action-matrix.json)、[三维关系逐回合数据](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/route-trajectories.json)、[角色与时间线检查](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/timeline-matrix.json)
+- [保留普通记忆的模型结果](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/live-memory.json)、[隔离普通记忆的模型结果](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/live-memory-isolated.json)
+- [扩样实验脚本](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/run_diary_expansion.py)、[逐次模型回答](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/diary-expansion-raw.jsonl)
+- [扩样判分记录](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/diary-expansion-review.json)、[扩样汇总数据](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/diary-expansion-summary.json)、[汇总脚本](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/summarize_diary_expansion.py)
+- [续跑至第 22 回合的逐轮数据](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/live-control-followup.json)
+- [剧情配置对照第一轮](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/live-ablation-run1.md)、[第二轮](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/live-ablation.md)
+- [测试执行脚本](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/run_experiments.py)、[客户端自检启动脚本](https://github.com/qlh0/AfterTheBell/blob/main/docs/test-evidence/run_client.py)
