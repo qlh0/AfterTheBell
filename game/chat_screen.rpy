@@ -2,6 +2,8 @@
 ## 女主站在画面正中；底部是角色对白 / 旁白 / 建议回复 / 输入框；
 ## 右上角「聊天记录」按钮点开后，从右侧滑出一块记录面板，不遮挡女主。
 
+define ATB_NARRATION_HEIGHT = 140
+
 style chat_button is button:
     padding (10, 4)
 
@@ -128,7 +130,7 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
                 if store.panel_mode == "narration":
                     ## 旁白页：只显示旁白，不显示任何对话或输入框
                     viewport:
-                        ysize 140
+                        ysize ATB_NARRATION_HEIGHT
                         mousewheel True
                         draggable True
                         vbox:
@@ -137,13 +139,15 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
                                 text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
 
                 else:
-                    $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff or store.scene_handoff)
+                    $ awaiting_transition = store.pending_day_break or store.teacher_handoff or store.scene_handoff
+                    $ can_input = not (awaiting_transition or store.pending_request)
                     vbox:
                         spacing 12
                         if store.current_dialogue:
                             viewport:
                                 id "chat_body"
-                                ymaximum 116
+                                yminimum (ATB_NARRATION_HEIGHT if awaiting_transition else 0)
+                                ymaximum (ATB_NARRATION_HEIGHT if awaiting_transition else 116)
                                 yfill False
                                 mousewheel True
                                 draggable True

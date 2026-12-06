@@ -419,6 +419,8 @@ init -10 python:
         action = widgets.get("action_input")
         if store.teacher_handoff or store.scene_handoff:
             assert chat is None and action is None, "inputs are visible before the handoff"
+            if store.current_dialogue and store.panel_mode == "dialogue":
+                assert widgets["chat_body"].height == ATB_NARRATION_HEIGHT
             atb_screenshot("teacher_handoff" if store.teacher_handoff else "scene_handoff")
         else:
             active, inactive = (action, chat) if store.input_focus == "action" else (chat, action)
