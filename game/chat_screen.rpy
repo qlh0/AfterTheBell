@@ -14,7 +14,7 @@ style chat_button_text is button_text:
 style chip_button is button:
     background Solid("#192434")
     hover_background Solid("#24344a")
-    padding (12, 5)
+    padding (9, 3)
 
 style chip_button_text is button_text:
     size 14
@@ -138,23 +138,25 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
 
                 else:
                     $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff)
-                    if store.current_dialogue:
-                        viewport:
-                            id "chat_body"
-                            ymaximum 116
-                            yfill False
-                            mousewheel True
-                            draggable True
-                            text atb_literal(store.current_dialogue):
-                                size 20
-                                color "#eaeff8"
-                                xsize 1180
+                    vbox:
+                        spacing 12
+                        if store.current_dialogue:
+                            viewport:
+                                id "chat_body"
+                                ymaximum 116
+                                yfill False
+                                mousewheel True
+                                draggable True
+                                text atb_literal(store.current_dialogue):
+                                    size 20
+                                    color "#eaeff8"
+                                    xsize 1180
 
-                    if can_input:
-                        vbox:
-                            spacing 14
-                            use atb_input_row("dialogue", "对老师" if store.teacher_active else "对许栀", "input_text", "chat_input", "发送", "send", atb_visible_suggestions())
-                            use atb_input_row("action", "行动", "action_text", "action_input", "执行", "action", store.action_suggestions)
+                        if can_input:
+                            vbox:
+                                spacing 14
+                                use atb_input_row("dialogue", "对老师" if store.teacher_active else "对许栀", "input_text", "chat_input", "发送", "send", atb_visible_suggestions())
+                                use atb_input_row("action", "行动", "action_text", "action_input", "执行", "action", store.action_suggestions)
 
                 ## 底部动作条：推进时间 / 结束本局（或旁白页的继续）
                 hbox:
@@ -209,8 +211,8 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
 screen atb_input_row(kind, label, variable, widget_id, submit_label, event, hints):
     $ focused = store.input_focus == kind
     $ draft = getattr(store, variable)
-    $ fill = ("#2d3833" if kind == "action" else "#2b3642") if focused else "#2a2b2d"
-    $ hover_fill = ("#35423b" if kind == "action" else "#35414d") if focused else "#353638"
+    $ fill = ("#374942" if kind == "action" else "#364653") if focused else "#2a2b2d"
+    $ hover_fill = ("#43564d" if kind == "action" else "#405361") if focused else "#353638"
     hbox:
         spacing 8
         fixed:
@@ -236,8 +238,8 @@ screen atb_input_row(kind, label, variable, widget_id, submit_label, event, hint
                     xsize 958
             if hints:
                 hbox:
-                    spacing 8
-                    for hint in hints:
+                    spacing 6
+                    for hint in hints[:4]:
                         button:
                             id (widget_id + "_hint_" + hint["id"])
                             style ("action_chip_button" if kind == "action" else "chip_button")

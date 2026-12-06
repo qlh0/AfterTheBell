@@ -187,12 +187,18 @@ def action_suggestions(
     if scene == "classroom":
         if not state["facts"].get("notebook_discovered"):
             items.append(_item("discover_notebook", "调查抽屉", "调查抽屉"))
-        items.extend([
-            _item("read_notebook", "翻开笔记本", "翻开笔记本"),
-            _item("read_class_form", "查看分班表", "查看分班表"),
-        ])
+        elif not state["facts"].get("notebook_read"):
+            items.append(_item("read_notebook", "翻开笔记本", "翻开笔记本"))
+        else:
+            items.append(_item("read_class_form", "查看分班表", "查看分班表"))
     if not teacher_active and exploration.teacher_available(state, teacher_profile):
         items.append(_item("talk_to_teacher", "找老师", "找老师"))
+    if scene == "classroom":
+        shown = {item["id"] for item in items}
+        if "read_notebook" not in shown:
+            items.append(_item("read_notebook", "翻开笔记本", "翻开笔记本"))
+        if "read_class_form" not in shown:
+            items.append(_item("read_class_form", "查看分班表", "查看分班表"))
     if not items and not state.get("gave_space") and not teacher_active:
         items.append(_item("give_space", "给许栀一点空间", "给许栀一点空间"))
-    return items
+    return items[:MAX_SUGGESTIONS]

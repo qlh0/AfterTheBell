@@ -346,11 +346,17 @@ def test_action_hints_follow_location_activity_and_teacher(client):
     url = f"/game/{started['game_id']}"
 
     def hints(result):
-        return {hint["text"] for hint in result["presentation"]["action_suggestions"]}
+        entries = result["presentation"]["action_suggestions"]
+        assert len(entries) <= 4
+        assert len(result.get("suggestions", [])) <= 4
+        return {hint["text"] for hint in entries}
 
-    classroom = hints(started)
-    assert {"去走廊", "去图书馆", "调查抽屉", "翻开笔记本", "查看分班表", "找老师"} <= classroom
-    assert "去小卖部" not in classroom
+    assert hints(started) == {"去走廊", "去图书馆", "调查抽屉", "找老师"}
+    discovered = client.post(url + "/interact", json={
+        "text": "调查抽屉", "mode": "action", "request_id": "hints_discover",
+    }).json()
+    assert "翻开笔记本" in hints(discovered)
+    assert "调查抽屉" not in hints(discovered)
 
     teacher = client.post(url + "/interact", json={
         "text": "找老师", "mode": "action", "request_id": "hints_teacher",
