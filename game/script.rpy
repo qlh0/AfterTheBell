@@ -35,6 +35,7 @@ default game_id = None
 default branch_id = "main"
 default teacher_active = False
 default teacher_handoff = None
+default scene_handoff = None
 default teacher_day_transition = False
 default input_focus = "dialogue"
 default current_speaker = "xuzhi"
@@ -156,6 +157,7 @@ label selfcheck:
     call selfcheck_integration
     call selfcheck_inputs
     call selfcheck_suggestion_layout
+    call selfcheck_campus_travel
     $ selfcheck_mode = False
     $ atb_selfcheck_note("done")
     $ renpy.quit()
@@ -234,6 +236,8 @@ label selfcheck_integration:
         for _action_turn in range(22):
             if ending_data:
                 break
+            if scene_handoff:
+                assert atb_advance("continue_scene") is None
             assert atb_send("观察四周", "action") is None
         assert ending_data and turn_index == 22 and scene_id == "school_gate"
         selfcheck_ending_id = ending_data["id"]
@@ -297,6 +301,33 @@ label selfcheck_suggestion_layout:
     $ _long_layout = renpy.call_screen("chat_ui", selfcheck_layout="long")
     $ assert _long_layout == "layout_ok"
     $ atb_selfcheck_note("integration_suggestion_layout_ok")
+    return
+
+
+label selfcheck_campus_travel:
+    python:
+        assert atb_start() is None
+        assert atb_send("去走廊", "action") is None and scene_id == "corridor"
+        assert atb_send("去图书馆", "action") is None and scene_id == "library"
+        assert atb_send("回教室", "action") is None and scene_id == "classroom"
+        assert atb_send("观察四周", "action") is None and scene_id == "classroom"
+        assert atb_send("作业写完了吗？", "xuzhi") is None
+        if not scene_handoff:
+            # A storylet can hold the classroom briefly before the time advance.
+            for _campus_turn in range(4):
+                assert atb_send("观察四周", "action") is None
+                if scene_handoff:
+                    break
+        assert scene_handoff and scene_id == "classroom"
+        _before_scene_ack = turn_index
+        assert atb_sync() is None and scene_handoff and scene_id == "classroom"
+        panel_mode = "dialogue"
+        atb_render_scene(transition=False)
+    $ _scene_ack = renpy.call_screen("chat_ui", selfcheck_enter=True)
+    $ assert _scene_ack == ("continue_scene", None)
+    $ assert atb_advance("continue_scene") is None
+    $ assert not scene_handoff and scene_id == "school_gate" and turn_index == _before_scene_ack
+    $ atb_selfcheck_note("integration_campus_travel_ok")
     return
 
 
@@ -382,8 +413,8 @@ label chat_loop:
         $ _err = atb_advance()
     elif _res[0] == "action":
         $ _err = atb_send(_res[1], "action")
-    elif _res[0] == "find_xuzhi":
-        $ _err = atb_advance("find_xuzhi")
+    elif _res[0] in ("find_xuzhi", "continue_scene"):
+        $ _err = atb_advance(_res[0])
     elif _res[0] == "retry":
         $ _err = atb_retry()
     else:

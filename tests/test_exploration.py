@@ -325,8 +325,9 @@ def test_action_mode_rejects_ineligible_or_unconfirmed_activity(engine, db):
     assert not db.load_state(game_id)["used_storylets"]
     corridor = step(engine, game_id, "去走廊")
     assert corridor["presentation"]["scene_id"] == "corridor"
-    busy = step(engine, game_id, "去图书馆")
-    assert busy["state"]["scene"] == "corridor" and busy["active_event_id"] == "corridor_chat"
+    moved = step(engine, game_id, "去图书馆")
+    assert moved["state"]["scene"] == "library" and moved["active_event_id"] == "library_study"
+    assert any(item["id"] == "corridor_chat" for item in db.load_state(game_id)["abandoned_storylets"])
 
 
 def test_action_destination_api_renders_activity_scene(client):
@@ -382,8 +383,81 @@ def test_action_hints_offer_return_after_activity_and_stop_at_closure(engine, db
     state.update(scene="library", return_scene="school_gate", active_storylet=None)
     db.save_state(state)
     hints = engine.get_state(game_id)["presentation"]["action_suggestions"]
-    assert [hint["text"] for hint in hints] == ["回校门口"]
+    assert {hint["text"] for hint in hints} == {"去走廊", "回教室", "回校门口"}
 
     state.update(day=2, scene="school_gate", turn_index=state["budget"]["hard_end_at"] - 2)
     db.save_state(state)
     assert engine.get_state(game_id)["presentation"]["action_suggestions"] == []
+
+
+
+def test_completed_corridor_keeps_the_next_dialogue_in_place(engine, db):
+    game_id = engine.start()["game_id"]
+    step(engine, game_id, "去走廊")
+    step(engine, game_id, "你最近是不是在躲我？", "xuzhi")
+    step(engine, game_id, "其实我只是有点担心你。", "xuzhi")
+    assert db.load_state(game_id)["active_storylet"] is None
+    reply = step(engine, game_id, "刚刚那句话，我想再说清楚一点。", "xuzhi")
+    assert reply["presentation"]["scene_id"] == "corridor"
+    assert reply.get("scene_handoff") is None
+
+
+def test_indoor_travel_revisits_without_replaying_and_arrives_before_auto_time(engine, db):
+    game_id = engine.start()["game_id"]
+    step(engine, game_id, "去走廊")
+    step(engine, game_id, "去图书馆")
+    revisit = step(engine, game_id, "去走廊")
+    assert revisit["state"]["scene"] == "corridor" and revisit["active_event_id"] is None
+    step(engine, game_id, "去图书馆")
+    home = step(engine, game_id, "回教室")
+    assert home["turn"]["index"] == 5 and home["state"]["scene"] == "classroom"
+    assert home.get("scene_handoff") is None
+    state = db.load_state(game_id)
+    assert not state["facts"]["library_visited"] and not state["facts"]["corridor_chatted"]
+
+
+@pytest.mark.parametrize("scene,active,command,where", [
+    ("school_gate", "walk_home", "去小卖部", "校门口"),
+    ("shop", "shop_trip", "回校门口", "小卖部"),
+    ("classroom", "direct_question", "去图书馆", "教室"),
+])
+def test_blocked_travel_explains_unfinished_business(engine, db, scene, active, command, where):
+    game_id = engine.start()["game_id"]
+    state = db.load_state(game_id)
+    state.update(scene=scene, active_storylet=active, storylet_started_turn=0)
+    db.save_state(state)
+    result = step(engine, game_id, command)
+    assert result["state"]["scene"] == scene
+    assert any(f"在{where}的事还没做完" in line for line in result["narration"])
+
+
+def test_auto_scene_handoff_remembers_old_reply_and_ack_does_not_cost_turn(engine, db):
+    game_id = engine.start()["game_id"]
+    state = db.load_state(game_id)
+    state.update(day=2, scene="classroom", turn_index=17)
+    db.save_state(state)
+    result = step(engine, game_id, "今天作业写完了吗？", "xuzhi")
+    assert result["presentation"]["scene_id"] == "school_gate"
+    handoff = result["scene_handoff"]
+    assert handoff["presentation"]["scene_id"] == "classroom"
+    assert handoff["dialogue"] == result["dialogue"] and handoff["arrival"] in result["narration"]
+    restored = engine.restore(game_id, result["state_version"])
+    assert restored["scene_handoff"] == handoff
+    ack = engine.advance(game_id, "continue_once", "continue_scene", restored["state_version"])
+    assert ack["turn"]["index"] == 18 and ack["scene_handoff"] is None
+    assert ack == engine.advance(game_id, "continue_once", "continue_scene", restored["state_version"])
+
+
+
+def test_walking_indoors_cannot_skip_either_days_gate_or_hard_budget(engine, db):
+    game_id = engine.start()["game_id"]
+    seen = set()
+    for _ in range(24):
+        state = db.load_state(game_id)
+        target = "去图书馆" if state["scene"] in ("classroom", "corridor") else "去走廊"
+        reply = step(engine, game_id, target)
+        seen.add((reply["state"]["day"], reply["state"]["scene"]))
+        if reply["ending"]:
+            break
+    assert {(1, "school_gate"), (2, "classroom"), (2, "school_gate")} <= seen
+    assert reply["ending"] and reply["turn"]["index"] == state["budget"]["hard_end_at"]

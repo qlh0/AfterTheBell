@@ -223,7 +223,7 @@
       "kind": "activity",
       "narrative_goal": "repair_or_deepen_trust",
       "participants": ["player", "xuzhi"],
-      "allowed_scenes": ["classroom"],
+      "allowed_scenes": ["classroom", "corridor"],
       "preconditions": {
         "all": [
           {"eq": ["ending_phase", "none"]},
@@ -249,7 +249,7 @@
       "kind": "activity",
       "narrative_goal": "repair_or_deepen_trust",
       "participants": ["player", "xuzhi"],
-      "allowed_scenes": ["classroom"],
+      "allowed_scenes": ["classroom", "library"],
       "preconditions": {
         "all": [
           {"eq": ["ending_phase", "none"]},

@@ -150,13 +150,6 @@ def suggestions(
     return unique[:MAX_SUGGESTIONS]
 
 
-_ACTIVITY_HINTS = {
-    "corridor": ("visit_corridor", "去走廊"),
-    "library": ("visit_library", "去图书馆"),
-    "shop": ("visit_shop", "去小卖部"),
-}
-
-
 def action_suggestions(
     state: dict[str, Any],
     library: StoryletLibrary,
@@ -165,25 +158,33 @@ def action_suggestions(
     storylets_enabled: bool,
     closing: bool,
 ) -> list[dict[str, str]]:
-    if state["ending_phase"] == "committed" or state.get("teacher_handoff"):
+    if state["ending_phase"] == "committed" or state.get("teacher_handoff") or state.get("scene_handoff"):
         return []
     if closing or state.get("active_storylet") == "school_gate_finale":
         return []
 
     scene = state["scene"]
     teacher_active = state.get("teacher_active")
-    if not state.get("active_storylet") and (
-        scene == "shop" or (scene in gs.OPTIONAL_SCENES and state.get("return_scene") == "school_gate")
-    ):
+    active = library.get(state.get("active_storylet"))
+    if scene == "shop" and not active:
         return [_item("return_to_gate", "回校门口", "回校门口")]
 
     items = []
-    if storylets_enabled:
-        for activity in library.manual_eligible(state):
-            hint = _ACTIVITY_HINTS.get(activity.enter_scene)
-            if hint:
-                action_id, text = hint
+    can_walk_indoors = scene in exploration.CAMPUS_SCENES and (not active or active.enter_scene == scene)
+    if can_walk_indoors:
+        for destination, action_id, text in (
+            ("library", "visit_library", "去图书馆"),
+            ("corridor", "visit_corridor", "去走廊"),
+            ("classroom", "visit_classroom", "回教室"),
+        ):
+            if destination != scene:
                 items.append(_item(action_id, text, text))
+    if scene != "classroom" and scene in exploration.CAMPUS_SCENES and not active:
+        items.append(_item("return_to_gate", "回校门口", "回校门口"))
+    if storylets_enabled and any(
+        activity.enter_scene == "shop" for activity in library.manual_eligible(state)
+    ):
+        items.append(_item("visit_shop", "去小卖部", "去小卖部"))
     if scene == "classroom":
         if not state["facts"].get("notebook_discovered"):
             items.append(_item("discover_notebook", "调查抽屉", "调查抽屉"))

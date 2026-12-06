@@ -67,7 +67,7 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
     elif store.selfcheck_mode:
         timer 0.8 action [Function(atb_screenshot, store.selfcheck_shot_name), Return(("quit", None))]
 
-    if store.log_expanded and not store.teacher_handoff:
+    if store.log_expanded and not (store.teacher_handoff or store.scene_handoff):
         ## ---------------- 右侧聊天记录抽屉（不遮女主） ----------------
         frame:
             background Solid("#0a0e16f2")
@@ -137,7 +137,7 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
                                 text atb_literal(line) size 21 color "#c7d3e3" xsize 1180
 
                 else:
-                    $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff)
+                    $ can_input = not (store.pending_day_break or store.pending_request or store.teacher_handoff or store.scene_handoff)
                     vbox:
                         spacing 12
                         if store.current_dialogue:
@@ -164,24 +164,27 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
                     if store.panel_mode == "narration":
                         textbutton "继续":
                             style "chat_button"
-                            action SetVariable("panel_mode", "dialogue")
+                            action If(store.scene_handoff and not store.current_dialogue,
+                                      Return(("continue_scene", None)), SetVariable("panel_mode", "dialogue"))
                         null width 6
                         text "点「继续」进入对话" size 12 color "#6f7d94" yalign 0.6
                     elif store.pending_day_break:
                         textbutton "继续" style "chat_button" action Return(("day_transition", None))
                     elif store.pending_request:
                         textbutton "重试上一步" style "chat_button" action Return(("retry", None))
-                        if not store.teacher_handoff:
+                        if not (store.teacher_handoff or store.scene_handoff):
                             textbutton "结束本局" style "chat_button" action Return(("quit", None))
                     elif store.teacher_handoff:
                         textbutton "继续" style "chat_button" action Return(("find_xuzhi", None))
+                    elif store.scene_handoff:
+                        textbutton "继续" style "chat_button" action Return(("continue_scene", None))
                     else:
                         if store.teacher_active:
                             textbutton "去找许栀" style "chat_button" action Return(("find_xuzhi", None))
                         textbutton "推进时间" style "chat_button" action Return(("advance", None))
                         textbutton "结束本局" style "chat_button" action Return(("quit", None))
 
-        if not store.teacher_handoff:
+        if not (store.teacher_handoff or store.scene_handoff):
             hbox:
                 xalign 1.0
                 xoffset -16
@@ -196,11 +199,14 @@ screen chat_ui(selfcheck_enter=False, selfcheck_focus=None, selfcheck_layout=Non
 
     if not store.log_expanded:
         if store.panel_mode == "narration":
-            key "K_RETURN" action SetVariable("panel_mode", "dialogue")
+            key "K_RETURN" action If(store.scene_handoff and not store.current_dialogue,
+                                       Return(("continue_scene", None)), SetVariable("panel_mode", "dialogue"))
         elif store.pending_day_break:
             key "K_RETURN" action Return(("day_transition", None))
         elif store.teacher_handoff and not store.pending_request:
             key "K_RETURN" action Return(("find_xuzhi", None))
+        elif store.scene_handoff and not store.pending_request:
+            key "K_RETURN" action Return(("continue_scene", None))
         elif not store.pending_request:
             if store.input_focus == "action":
                 key "K_RETURN" action If(store.action_text.strip(), Return(("action", store.action_text)), NullAction())

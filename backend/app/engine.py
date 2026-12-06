@@ -125,6 +125,7 @@ class Engine:
 
         base_version = state["state_version"]
         state.pop("teacher_handoff", None)
+        state.pop("scene_handoff", None)
         changes: list[dict[str, Any]] = []
         narration: list[str] = []
         if state.pop("legacy_scene_opening", False):
@@ -139,25 +140,6 @@ class Engine:
         before_day = int(state.get("day", 1))
         original_place = before_day, before_scene
         state["prop_view"] = state["prop_scene"] = None
-        returned_text = self._apply_pending_return(state)
-        if returned_text:
-            narration.append(returned_text)
-            changes.append({
-                "path": "scene",
-                "before": f"day{before_day}:{before_scene}",
-                "after": f"day{state.get('day', 1)}:{state['scene']}",
-                "reason": "return_after_activity",
-            })
-            events.append({
-                "event_id": "scene_transition",
-                "kind": "scene",
-                "status": "committed",
-                "payload": {"day": state.get("day", 1), "to": state["scene"],
-                            "reason": "return_after_activity"},
-            })
-        if original_place != (state["day"], state["scene"]):
-            state["teacher_active"] = False
-
         is_dialogue = mode in ("dialogue", "xuzhi")
         if is_dialogue:
             state["teacher_active"] = False
@@ -166,9 +148,12 @@ class Engine:
         diary_query = is_dialogue and diary_rules.asks_what_she_wrote(analysis.normalized)
         action = exploration.recognize(text) if mode == "action" else None
         destination = exploration.ACTIVITY_DESTINATIONS.get(action)
+        gate_return_blocked = action == "return_to_gate" and bool(state.get("active_storylet"))
         activation = None
+        travelled = False
+        travel_notice = ""
+        hard_due = config.STORYLETS_ENABLED and state["turn_index"] >= self._teacher_last_turn(state)
         if config.STORYLETS_ENABLED and state["ending_phase"] != "committed":
-            hard_due = state["turn_index"] >= int(state["budget"]["hard_end_at"]) - 2
             if hard_due:
                 if state.get("active_storylet") not in (None, "school_gate_finale"):
                     self._abandon_active(state, events, "时间已到，转入校门口收束")
@@ -183,8 +168,14 @@ class Engine:
                 )
                 if activation is None:
                     activation = scheduler.try_activate(state, self.content.storylets)
-            elif destination:
-                activation = scheduler.trigger_by_text(state, self.content.storylets, destination=destination)
+
+        if destination:
+            if hard_due or self._indoor_departure_due(state):
+                travel_notice = "时间不早了，先把今天剩下的话说完吧。"
+            else:
+                activation, travelled, travel_notice = self._travel(
+                    state, destination, narration, changes, events,
+                )
 
         self._record_activation(state, activation, before_scene, before_day, narration, changes, events)
         speaker = "xuzhi"
@@ -199,8 +190,8 @@ class Engine:
                 speaker = "narrator"
                 reply = AgentReply("", source="local_action")
                 analysis = meaningful_turn.Analysis(text, text)
-                if activation is None or activation.how != "action":
-                    narration.append("现在去不了那里。")
+                if travel_notice:
+                    narration.append(travel_notice)
             else:
                 reply, speaker, action, analysis = self._handle_exploration(
                     state, mode, text, action, narration, changes, events, memories,
@@ -227,14 +218,15 @@ class Engine:
 
         # 7. 场景推进：保证第一天的校门口、第二天的教室/校门口自然出现
         before_scene, before_day = state["scene"], int(state.get("day", 1))
-        if action == "return_to_gate" and (returned_text or state["scene"] == "shop"):
-            if not returned_text and not self._return_from_shop(state, narration, changes, events):
-                narration.append("你们还在小卖部，等把手头的事做完再回校门口吧。")
+        arrival = ""
+        if action == "return_to_gate":
+            if gate_return_blocked:
+                narration.append(self._unfinished_scene_notice(state))
+            elif not self._return_to_gate(state, narration, changes, events) and state["scene"] == "school_gate":
+                narration.append("你们已经在校门口了。")
             moved = False
-        elif action in ("leave_scene", "return_to_gate"):
-            if returned_text:
-                moved, scene_text = False, ""
-            elif state["active_storylet"] == "school_gate_finale":
+        elif action == "leave_scene":
+            if state["active_storylet"] == "school_gate_finale":
                 moved, scene_text = False, "校门口已经是回家的路口。你们还可以把最后的话说完。"
             else:
                 self._abandon_active(state, events, "玩家离开了当前场景")
@@ -242,10 +234,14 @@ class Engine:
                 state["teacher_active"] = False
                 if not moved:
                     scene_text = "你们已经走到分别的路口。"
-            if not moved and scene_text:
+            if not moved:
                 narration.append(scene_text)
+        elif travelled:
+            moved = False
         else:
             moved, scene_text = self._maybe_auto_advance(state, analysis)
+            if moved and state["day"] == before_day and speaker != "teacher":
+                arrival = scene_text
         if moved:
             narration.append(scene_text)
             changes.append({
@@ -264,6 +260,7 @@ class Engine:
         # 7.5 第一天校门口：玩家说“明天见”，或到第 15 轮，她主动收束到第二天
         if (
             state["ending_phase"] != "committed"
+            and not moved
             and action not in ("leave_scene", "return_to_gate")
             and not state.get("active_storylet")
             and int(state.get("day", 1)) == 1
@@ -402,6 +399,15 @@ class Engine:
                     state, "visual", instructions, data, timeout=2,
                 ),
             )
+        if arrival and state["ending_phase"] != "committed":
+            old_presentation = self._presentation(state)
+            old_presentation.update(scene_id=before_scene, action_suggestions=[])
+            state["scene_handoff"] = {
+                "presentation": old_presentation,
+                "dialogue": reply.dialogue,
+                "narration": [line for line in narration if line != arrival],
+                "arrival": arrival,
+            }
         state["state_version"] = base_version + 1
         current_active = self.content.storylets.get(state["active_storylet"])
 
@@ -426,6 +432,8 @@ class Engine:
         response["speaker"] = speaker
         if state.get("teacher_handoff"):
             response["teacher_handoff"] = state["teacher_handoff"]
+        if state.get("scene_handoff"):
+            response["scene_handoff"] = state["scene_handoff"]
         response["diary"] = diary_rules.view(state, diary_entry)
         response["ui_hints"]["diary_notice"] = response["diary"]["notice"]
         def write_context(conn: Connection) -> None:
@@ -468,8 +476,11 @@ class Engine:
 
         if intent == "find_xuzhi":
             return self._find_xuzhi(state, request_id)
+        if intent == "continue_scene":
+            return self._continue_scene(state, request_id)
 
         state.pop("teacher_handoff", None)
+        state.pop("scene_handoff", None)
         base_version = state["state_version"]
         narration: list[str] = []
         changes: list[dict[str, Any]] = []
@@ -614,6 +625,21 @@ class Engine:
 
         return self._commit_request(state, base_version, request_id, "advance", response, write_context) or response
 
+    def _continue_scene(self, state: dict[str, Any], request_id: str) -> dict[str, Any]:
+        base_version = state["state_version"]
+        handoff = state.pop("scene_handoff", None)
+        if handoff:
+            state["state_version"] = base_version + 1
+        response = {
+            **self._restorable_view(state),
+            "request_id": request_id,
+            "turn": self._turn_view(state),
+            "arrival": handoff["arrival"] if handoff else "",
+        }
+        if not handoff:
+            return response
+        return self._commit_request(state, base_version, request_id, "advance", response, None) or response
+
     # ---------------- 对外：读取 ----------------
 
     def _restorable_view(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -628,6 +654,7 @@ class Engine:
             "suggestions": suggestion_rules.suggestions(state, active),
             "diary_count": len(state.get("diary", [])),
             "teacher_handoff": state.get("teacher_handoff"),
+            "scene_handoff": state.get("scene_handoff"),
             "ending": ending_rules.ending_block(state, self.content) if state["ending_phase"] == "committed" else None,
         }
 
@@ -773,30 +800,54 @@ class Engine:
                 "payload": {"how": activation.how, "title": activation.storylet.title},
             })
 
-    def _return_from_shop(self, state, narration, changes, events) -> bool:
-        # 3. 小卖部是校外场景：默认留在小卖部；只有玩家明确说回去才移动。
-        if (
-            not state.get("active_storylet")
-            and state["scene"] == "shop"
-        ):
-            old_day = int(state.get("day", 1))
-            state["scene"] = "school_gate"
-            state["return_scene"] = None
-            narration.append("你们拎着东西从小卖部出来，走回校门口。")
-            changes.append({
-                "path": "scene",
-                "before": f"day{old_day}:shop",
-                "after": f"day{old_day}:school_gate",
-                "reason": "return_from_shop",
-            })
-            events.append({
-                "event_id": "scene_transition",
-                "kind": "scene",
-                "status": "committed",
-                "payload": {"day": old_day, "to": "school_gate", "reason": "return_from_shop"},
-            })
-            return True
-        return False
+    @staticmethod
+    def _unfinished_scene_notice(state) -> str:
+        name = exploration.SCENE_LABELS[state["scene"]]
+        return f"在{name}的事还没做完，先把眼前的事说完吧。"
+
+    def _travel(self, state, destination, narration, changes, events):
+        scene = state["scene"]
+        active = self.content.storylets.get(state["active_storylet"])
+        if active and (destination == "shop" or active.enter_scene != scene or destination == scene):
+            return None, False, self._unfinished_scene_notice(state)
+        if scene == destination:
+            return None, False, f"你们已经在{exploration.SCENE_LABELS[scene]}了。"
+
+        if destination == "shop":
+            activation = scheduler.trigger_by_text(
+                state, self.content.storylets, destination=destination,
+            ) if config.STORYLETS_ENABLED else None
+            if activation:
+                return activation, True, ""
+        elif scene in exploration.CAMPUS_SCENES:
+            self._abandon_active(state, events, "玩家离开了当前场景")
+            activation = scheduler.trigger_by_text(
+                state, self.content.storylets, destination=destination,
+            ) if config.STORYLETS_ENABLED else None
+            if not activation:
+                place = exploration.SCENE_LABELS[destination]
+                line = f"你们沿着走廊回到{place}。" if destination == "classroom" else f"你们一起走到{place}。"
+                self._move_within_day(state, destination, line, narration, changes, events)
+            return activation, True, ""
+        return None, False, "现在去不了那里。"
+
+    def _return_to_gate(self, state, narration, changes, events) -> bool:
+        if state["scene"] == "school_gate" or state.get("active_storylet"):
+            return False
+        self._move_within_day(state, "school_gate", "你们走回校门口。", narration, changes, events)
+        return True
+
+    @staticmethod
+    def _move_within_day(state, destination, line, narration, changes, events):
+        day, origin = state["day"], state["scene"]
+        state["scene"] = destination
+        state["return_scene"] = None
+        state["scheduled_storylet"] = state["scheduled_at_version"] = None
+        narration.append(line)
+        changes.append({"path": "scene", "before": f"day{day}:{origin}",
+                        "after": f"day{day}:{destination}", "reason": "player_move"})
+        events.append({"event_id": "scene_transition", "kind": "scene", "status": "committed",
+                       "payload": {"day": day, "to": destination, "reason": "player_move"}})
 
     def _handle_dialogue(
         self, state, analysis, blocked_input, diary_query, narration, changes, events, memories,
@@ -807,8 +858,8 @@ class Engine:
         # 2. 玩家输入解析已完成（规则，不依赖模型）
 
         active = self.content.storylets.get(state["active_storylet"])
-        if self._mentions_return_to_school(analysis):
-            self._return_from_shop(state, narration, changes, events)
+        if state["scene"] in gs.OPTIONAL_SCENES and self._mentions_return_to_school(analysis):
+            self._return_to_gate(state, narration, changes, events)
 
         # 4. 角色回复：普通对话只在这里调用一次 Agent
         expected_ending = None
@@ -1157,7 +1208,7 @@ class Engine:
         scene = state["scene"]
         p = gs.progress(state)
         if scene in gs.OPTIONAL_SCENES:
-            return False, ""
+            return self._advance_main_scene(state) if self._indoor_departure_due(state) else (False, "")
         if (day, scene) == (1, "classroom") and (
             "leave" in analysis.topics or p >= 5 or state["turn_index"] >= 5
         ):
@@ -1168,33 +1219,17 @@ class Engine:
             return self._advance_main_scene(state)
         return False, ""
 
-    def _apply_pending_return(self, state: dict[str, Any]) -> str:
-        """上一段插曲结束后，下一次进入校门口时再切场景，避免结算台词和背景错位。"""
-        return_scene = state.get("return_scene")
-        if not return_scene or state.get("active_storylet"):
-            return ""
-        state["return_scene"] = None
-        if state["scene"] == return_scene:
-            return ""
-        state["scene"] = return_scene
-        if return_scene == "school_gate":
-            return "你们回到校门口，天色又暗了一点。"
-        return ""
-
-    def _restore_scene(self, state: dict[str, Any]) -> bool:
-        return_scene = state.get("return_scene")
-        if not return_scene:
+    @staticmethod
+    def _indoor_departure_due(state: dict[str, Any]) -> bool:
+        if state["scene"] not in exploration.CAMPUS_SCENES:
             return False
-        state["return_scene"] = None
-        if state["scene"] == return_scene:
-            return False
-        state["scene"] = return_scene
-        return True
+        deadline = 14 if state["day"] == 1 else 18
+        return state["turn_index"] >= deadline
 
     @staticmethod
     def _mentions_return_to_school(analysis: Any) -> bool:
         text = analysis.normalized
-        return any(word in text for word in ("回校门口", "回学校", "回校", "校门口"))
+        return any(word in text for word in ("回校门口", "回到校门口", "返回校门口", "回学校", "回校"))
 
     @staticmethod
     def _force_end_turn(state: dict[str, Any]) -> int:
@@ -1261,7 +1296,7 @@ class Engine:
             "action_suggestions": suggestion_rules.action_suggestions(
                 state, self.content.storylets, self.content.characters["teacher"],
                 storylets_enabled=config.STORYLETS_ENABLED,
-                closing=state["turn_index"] >= self._teacher_last_turn(state),
+                closing=state["turn_index"] >= self._teacher_last_turn(state) or self._indoor_departure_due(state),
             ),
         }
 

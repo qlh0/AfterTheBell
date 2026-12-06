@@ -166,6 +166,7 @@ init -10 python:
         store.input_caret_end = False
         store.teacher_active = False
         store.teacher_handoff = None
+        store.scene_handoff = None
         store.teacher_day_transition = False
         store.prop_view = store.prop_scene = None
         store.prop_pending = False
@@ -193,6 +194,12 @@ init -10 python:
         atb_set_turn([], handoff["dialogue"], "teacher")
         store.log_expanded = False
 
+    def atb_show_scene_handoff():
+        handoff = store.scene_handoff
+        atb_commit_presentation(handoff["presentation"])
+        atb_set_turn(handoff["narration"], handoff["dialogue"])
+        store.log_expanded = False
+
     def atb_consume(data):
         store.state_version = data["state_version"]
         store.turn_index = data["turn"]["index"]
@@ -209,8 +216,11 @@ init -10 python:
         store.pending_scene_opening = opening
         atb_set_turn([line for line in data.get("narration", []) if line != opening], data.get("dialogue", ""), speaker)
         store.teacher_handoff = data.get("teacher_handoff")
+        store.scene_handoff = data.get("scene_handoff")
         if store.teacher_handoff:
             atb_show_teacher_handoff()
+        elif store.scene_handoff:
+            atb_show_scene_handoff()
         else:
             atb_apply_presentation(data["presentation"])
         if speaker == "teacher" and store.teacher_active:
@@ -256,6 +266,8 @@ init -10 python:
             store.input_caret_end = True
             atb_set_turn([], data.get("scene_opening", ""), "narrator")
             store.pending_scene_opening = ""
+        elif payload.get("intent") == "continue_scene":
+            atb_set_turn([], data.get("arrival", ""), "narrator")
         return None
 
     def atb_send(text, mode=None):
@@ -264,7 +276,7 @@ init -10 python:
             return "empty_text"
         if store.pending_request:
             return "请先重试上一项操作。"
-        if store.teacher_handoff:
+        if store.teacher_handoff or store.scene_handoff:
             return "请先点继续。"
         store.pending_request = ("interact", {
             "text": text,
@@ -304,6 +316,7 @@ init -10 python:
         store.pending_day_break = store.pending_day_presentation = None
         store.pending_scene_opening = ""
         store.teacher_handoff = data.get("teacher_handoff")
+        store.scene_handoff = data.get("scene_handoff")
         store.teacher_day_transition = False
         store.pending_request = None
         store.input_text = store.action_text = ""
@@ -331,6 +344,8 @@ init -10 python:
             atb_set_turn([latest["text"]] if latest else [], "", "narrator")
         if store.teacher_handoff:
             atb_show_teacher_handoff()
+        elif store.scene_handoff:
+            atb_show_scene_handoff()
         else:
             atb_commit_presentation(data["presentation"])
         store.prop_pending = bool(store.prop_view)
@@ -402,9 +417,9 @@ init -10 python:
         widgets = renpy.get_screen("chat_ui").widgets
         chat = widgets.get("chat_input")
         action = widgets.get("action_input")
-        if store.teacher_handoff:
-            assert chat is None and action is None, "inputs are visible before the teacher handoff"
-            atb_screenshot("teacher_handoff")
+        if store.teacher_handoff or store.scene_handoff:
+            assert chat is None and action is None, "inputs are visible before the handoff"
+            atb_screenshot("teacher_handoff" if store.teacher_handoff else "scene_handoff")
         else:
             active, inactive = (action, chat) if store.input_focus == "action" else (chat, action)
             assert active.editable and not inactive.editable, "only the focused field should accept input"

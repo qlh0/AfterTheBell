@@ -13,10 +13,12 @@ from . import actions
 Action = Literal[
     "discover_notebook", "read_notebook", "read_class_form",
     "talk_to_teacher", "give_space", "leave_scene", "return_to_gate",
-    "visit_corridor", "visit_library", "visit_shop", "other",
+    "visit_classroom", "visit_corridor", "visit_library", "visit_shop", "other",
 ]
-ACTIVITY_NAMES = {"走廊": "corridor", "图书馆": "library", "小卖部": "shop"}
-ACTIVITY_DESTINATIONS = {"visit_" + scene: scene for scene in ACTIVITY_NAMES.values()}
+DESTINATION_NAMES = {"教室": "classroom", "走廊": "corridor", "图书馆": "library", "小卖部": "shop"}
+ACTIVITY_DESTINATIONS = {"visit_" + scene: scene for scene in DESTINATION_NAMES.values()}
+CAMPUS_SCENES = ("classroom", "corridor", "library")
+SCENE_LABELS = {**{scene: name for name, scene in DESTINATION_NAMES.items()}, "school_gate": "校门口"}
 LOCAL_ACTIONS = {*ACTIVITY_DESTINATIONS, "give_space", "leave_scene", "return_to_gate"}
 ACTIONS = tuple(action for action in get_args(Action) if action not in LOCAL_ACTIONS)
 PROPS = {"read_notebook": "prop_notebook", "read_class_form": "prop_class_form"}
@@ -36,13 +38,13 @@ class Effect:
 def recognize(text: str) -> Action | None:
     """None allows classification. 'other' blocks it for non-attempts and commands."""
     if (knowledge.blocks_instruction(text) or text.lstrip().startswith(("{", "[", "```"))
-            or re.search(r"不(?:想|要|用|打算|找|看|翻|离开|回家)|别(?:找|看|翻|走|去|进)|不(?:去|进|前往|到)|如果|假如|假设|「|『|“", text)):
+            or re.search(r"不(?:想|要|用|打算|找|看|翻|离开|回家)|别(?:找|看|翻|走|去|进|回)|不(?:去|进|前往|到|回)|如果|假如|假设|「|『|“", text)):
         return "other"
     destination = re.search(
-        r"(?:前往|进入|进|去|走到|走进|走向|到)(?:一趟|趟)?\s*(走廊|图书馆|小卖部)", text
+        r"(?:前往|进入|进|去|走到|走进|走向|返回|回到|回|到)(?:一趟|趟)?\s*(教室|走廊|图书馆|小卖部)", text
     )
     if destination:
-        return cast(Action, "visit_" + ACTIVITY_NAMES[destination[1]])
+        return cast(Action, "visit_" + DESTINATION_NAMES[destination[1]])
     if re.search(r"(?:返回|回到|回)校门口", text):
         return "return_to_gate"
     if re.search(r"(?:找|询问|请教|走向|问|和|跟).{0,8}(?:老师|班主任)|(?:老师|班主任).{0,8}(?:聊|问|请教)", text):
